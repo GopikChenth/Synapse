@@ -23,8 +23,10 @@ import com.arcadelabs.synapse.core.designsystem.components.SettingsTextField
 import com.arcadelabs.synapse.core.designsystem.components.SettingsThemeItem
 import com.arcadelabs.synapse.core.designsystem.components.SettingsThemeModeItem
 import com.arcadelabs.synapse.core.domain.models.deviceQrPayload
+import com.arcadelabs.synapse.core.domain.models.formatDeviceId
 import com.arcadelabs.synapse.core.network.SynapseApiClient
 import com.arcadelabs.synapse.daemon.DesktopDaemonManager
+import com.arcadelabs.synapse.features.devices.ui.DeviceViewModel
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -35,11 +37,13 @@ import java.awt.datatransfer.StringSelection
 @Composable
 fun DesktopSettingsScreen(
     apiClient: SynapseApiClient,
+    deviceViewModel: DeviceViewModel,
     openUrl: ((String) -> Unit)? = null
 ) {
     val coroutineScope = rememberCoroutineScope()
     val viewModel: SettingsViewModel = koinViewModel()
     val state by viewModel.uiState.collectAsState()
+    val pendingDevices by deviceViewModel.pendingDevices.collectAsState()
 
     // Raw config state (kept for import/export card)
     var configJsonText by remember { mutableStateOf("") }
@@ -188,6 +192,48 @@ fun DesktopSettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(ButtonDefaults.IconSpacing))
                             Text(if (isCopyClicked) "Copied" else "Copy ID")
+                        }
+                    }
+                }
+            }
+
+            SettingsGroup(title = "Received pairing requests") {
+                if (pendingDevices.isEmpty()) {
+                    Text(
+                        text = "No received requests. When a request reaches this device, you can review it here.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = SettingsContentPadding
+                    )
+                } else {
+                    pendingDevices.entries.forEachIndexed { index, (id, request) ->
+                        if (index > 0) HorizontalDivider()
+                        Column(
+                            modifier = SettingsContentPadding.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(request.name.ifBlank { "Unnamed device" }, style = MaterialTheme.typography.titleMedium)
+                            SelectionContainer {
+                                Text(id.formatDeviceId(), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                            }
+                            if (request.address.isNotBlank()) {
+                                Text(request.address, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                            ) {
+                                TextButton(onClick = {
+                                    deviceViewModel.dismissPendingDevice(id) { message ->
+                                        coroutineScope.launch { snackbarHostState.showSnackbar(message) }
+                                    }
+                                }) { Text("Dismiss") }
+                                Button(onClick = {
+                                    deviceViewModel.acceptPendingDeviceDirect(id) { message ->
+                                        coroutineScope.launch { snackbarHostState.showSnackbar(message) }
+                                    }
+                                }) { Text("Accept") }
+                            }
                         }
                     }
                 }

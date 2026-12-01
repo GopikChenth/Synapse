@@ -15,8 +15,10 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import com.arcadelabs.synapse.MainActivity
 import com.arcadelabs.synapse.R
+import com.arcadelabs.synapse.core.domain.models.PendingDevice
 import kotlinx.coroutines.*
 
 class SynapseSyncService : Service() {
@@ -152,6 +154,7 @@ class SynapseSyncService : Service() {
             val apiClient = koin.get<com.arcadelabs.synapse.core.network.SynapseApiClient>()
             // Only push widget/notification updates when the shown state actually changes.
             var lastText: String? = null
+            var notifiedPairings = emptyMap<String, String>()
 
             while (isActive) {
                 // The engine answering /rest/system/status is the only thing we can state for certain.
@@ -163,6 +166,18 @@ class SynapseSyncService : Service() {
                     false
                 }
                 val text = if (engineUp) "Synapse is running" else "Starting..."
+                if (engineUp) {
+                    val pending = try {
+                        apiClient.getPendingDevices()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (pending != null) {
+                        notifiedPairings = updatePairingNotifications(notifiedPairings, pending)
+                    }
+                }
 
                 if (text != lastText) {
                     lastText = text
@@ -188,6 +203,37 @@ class SynapseSyncService : Service() {
                 delay(5000)
             }
         }
+    }
+
+    private fun updatePairingNotifications(
+        previous: Map<String, String>,
+        pending: Map<String, PendingDevice>,
+    ): Map<String, String> {
+        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+            return emptyMap()
+        }
+        val manager = getSystemService(NotificationManager::class.java)
+        (previous.keys - pending.keys).forEach { manager.cancel(it, PAIRING_NOTIFICATION_ID) }
+        val openSynapse = PendingIntent.getActivity(
+            this,
+            PAIRING_NOTIFICATION_ID,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        for ((id, device) in pending) {
+            if (previous[id] == device.time) continue
+            val notification = NotificationCompat.Builder(this, PAIRING_CHANNEL_ID)
+                .setContentTitle("Synapse pairing request")
+                .setContentText("${device.name.ifBlank { "A device" }} wants to pair. Tap to review.")
+                .setSmallIcon(R.drawable.synapse_logo_silhouette)
+                .setContentIntent(openSynapse)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setTimeoutAfter(180_000)
+                .setAutoCancel(true)
+                .build()
+            manager.notify(id, PAIRING_NOTIFICATION_ID, notification)
+        }
+        return pending.mapValues { it.value.time }
     }
 
     private fun stopWidgetPolling() {
@@ -339,6 +385,9 @@ class SynapseSyncService : Service() {
             )
             val manager = getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(channel)
+            manager.createNotificationChannel(
+                NotificationChannel(PAIRING_CHANNEL_ID, "Pairing requests", NotificationManager.IMPORTANCE_HIGH)
+            )
         }
     }
 
@@ -346,6 +395,8 @@ class SynapseSyncService : Service() {
         private const val TAG = "SynapseSyncService"
         private const val CHANNEL_ID = "synapse_service_channel"
         private const val NOTIFICATION_ID = 1001
+        private const val PAIRING_CHANNEL_ID = "synapse_pairing_requests"
+        private const val PAIRING_NOTIFICATION_ID = 1002
 
         const val ACTION_START = "com.arcadelabs.synapse.ACTION_START"
         const val ACTION_STOP = "com.arcadelabs.synapse.ACTION_STOP"

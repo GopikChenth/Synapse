@@ -20,6 +20,7 @@ import com.arcadelabs.synapse.core.designsystem.*
 import com.arcadelabs.synapse.ui.ConfirmDialog
 import com.arcadelabs.synapse.ui.FolderOfferDialog
 import com.arcadelabs.synapse.ui.PairingRequestDialog
+import com.arcadelabs.synapse.ui.PairingRequestSentDialog
 import com.arcadelabs.synapse.core.navigation.AppModalState
 import com.arcadelabs.synapse.core.domain.models.PendingFolder
 import com.arcadelabs.synapse.core.domain.models.PendingFolderOffer
@@ -320,6 +321,7 @@ fun DesktopApp(
                              )
                              DesktopScreen.SETTINGS -> DesktopSettingsScreen(
                                  apiClient = apiClient,
+                                 deviceViewModel = deviceViewModel,
                                  openUrl = openUrl
                              )
                          }
@@ -424,7 +426,7 @@ fun DesktopApp(
 
             // Incoming pairing request
             val pendingDevices by deviceViewModel.pendingDevices.collectAsState()
-            if (pendingDevices.isNotEmpty() && !isAddDeviceDialogOpen) {
+            if (pendingDevices.isNotEmpty() && !isAddDeviceDialogOpen && currentScreen != DesktopScreen.SETTINGS) {
                 val (pendingId, pendingDevice) = pendingDevices.entries.first()
                 PairingRequestDialog(
                     deviceName = pendingDevice.name,
@@ -436,8 +438,14 @@ fun DesktopApp(
                         prefilledDeviceName = pendingDevice.name
                         isAddDeviceDialogOpen = true
                     },
-                    onDismiss = { deviceViewModel.dismissPendingDevice(pendingId) }
+                    onDismiss = { deviceViewModel.dismissPendingDevice(pendingId) },
+                    onReviewInSettings = { currentScreen = DesktopScreen.SETTINGS }
                 )
+            }
+
+            val requestSent by deviceViewModel.pairingRequestSent.collectAsState()
+            if (requestSent && pendingDevices.isEmpty() && !isAddDeviceDialogOpen) {
+                PairingRequestSentDialog(onDismiss = deviceViewModel::acknowledgePairingRequestSent)
             }
 
             // Incoming folder offer

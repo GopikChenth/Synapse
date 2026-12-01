@@ -59,7 +59,7 @@ compose.desktop {
                 appResourcesRootDir.set(windowsEngineResources)
             }
             packageName = "Synapse"
-            packageVersion = "1.0.9"
+            packageVersion = "1.0.12"
             description = "Synapse - Continuous Peer-to-Peer File Synchronization"
             vendor = "ArcadeLabs"
             windows {

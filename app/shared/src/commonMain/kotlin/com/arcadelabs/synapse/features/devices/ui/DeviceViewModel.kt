@@ -51,6 +51,12 @@ class DeviceViewModel(
 
     private val _pendingDevices = MutableStateFlow<Map<String, PendingDevice>>(emptyMap())
     val pendingDevices: StateFlow<Map<String, PendingDevice>> = _pendingDevices
+    private val _pairingRequestSent = MutableStateFlow(false)
+    val pairingRequestSent = _pairingRequestSent.asStateFlow()
+
+    fun acknowledgePairingRequestSent() {
+        _pairingRequestSent.value = false
+    }
 
     private val _pendingFolders = MutableStateFlow<Map<String, PendingFolderOffer>>(emptyMap())
     val pendingFolders: StateFlow<Map<String, PendingFolderOffer>> = _pendingFolders
@@ -257,7 +263,7 @@ class DeviceViewModel(
 
         viewModelScope.launch {
             try {
-                apiClient.saveDevice(
+                val result = apiClient.saveDevice(
                     Device(
                         deviceID = id,
                         name = name,
@@ -275,6 +281,7 @@ class DeviceViewModel(
                     updateDeviceStates()
                 } catch (_: Exception) {}
                 onSuccess()
+                _pairingRequestSent.value = result == DeviceSaveResult.REQUEST_SENT
             } catch (e: Exception) {
                 removeOperation(normalizedId)
                 val errMsg = mapExceptionToUserMessage(e, "Failed to add device")
@@ -324,7 +331,7 @@ class DeviceViewModel(
         }
     }
 
-    fun acceptPendingDeviceDirect(deviceId: String) {
+    fun acceptPendingDeviceDirect(deviceId: String, onError: (String) -> Unit = {}) {
         viewModelScope.launch {
             try {
                 if (!apiClient.acceptPendingDevice(deviceId)) {
@@ -335,11 +342,12 @@ class DeviceViewModel(
             } catch (e: Exception) {
                 val errMsg = mapExceptionToUserMessage(e, "Failed to accept pending device")
                 commitState(resource = AsyncResource.Error(errMsg, e))
+                onError(errMsg)
             }
         }
     }
 
-    fun dismissPendingDevice(deviceId: String) {
+    fun dismissPendingDevice(deviceId: String, onError: (String) -> Unit = {}) {
         viewModelScope.launch {
             try {
                 apiClient.dismissPendingDevice(deviceId)
@@ -347,6 +355,7 @@ class DeviceViewModel(
             } catch (e: Exception) {
                 val errMsg = mapExceptionToUserMessage(e, "Failed to dismiss pending device")
                 commitState(resource = AsyncResource.Error(errMsg, e))
+                onError(errMsg)
             }
         }
     }

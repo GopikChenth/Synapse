@@ -27,16 +27,28 @@ import com.arcadelabs.synapse.core.designsystem.SynapseIcons
  */
 
 @Composable
+fun PairingRequestSentDialog(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(SynapseIcons.Devices, contentDescription = null) },
+        title = { Text("Pairing request sent") },
+        text = { Text("Open Synapse on the other device and accept the request. Keep both devices on the same local network.") },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } }
+    )
+}
+
+@Composable
 fun PairingRequestDialog(
     deviceName: String,
     deviceId: String,
     address: String,
     onAccept: () -> Unit,
     onConfigure: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onReviewInSettings: (() -> Unit)? = null
 ) {
     AlertDialog(
-        onDismissRequest = { /* stays open until the user chooses */ },
+        onDismissRequest = { onReviewInSettings?.invoke() },
         icon = { Icon(SynapseIcons.Devices, contentDescription = null) },
         title = { Text("Pairing request") },
         text = {
@@ -59,6 +71,9 @@ fun PairingRequestDialog(
             Row {
                 TextButton(onClick = onDismiss) { Text("Dismiss") }
                 TextButton(onClick = onConfigure) { Text("Configure") }
+                if (onReviewInSettings != null) {
+                    TextButton(onClick = onReviewInSettings) { Text("Review in Settings") }
+                }
             }
         }
     )

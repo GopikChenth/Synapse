@@ -180,9 +180,6 @@ class MainActivity : ComponentActivity() {
                         startSynapseSyncService()
                     }
                 },
-                showNotification = { title, message ->
-                    showSystemNotification(this, title, message)
-                },
                 deviceModelName = run {
                     val manufacturer = android.os.Build.MANUFACTURER
                     val model = android.os.Build.MODEL
@@ -224,31 +221,6 @@ class MainActivity : ComponentActivity() {
             )
             startActivityForResult(intent, OVERLAY_PERMISSION_REQUEST_CODE)
         }
-    }
-
-    private var notificationIdCounter = 2000
-
-    private fun showSystemNotification(context: Context, title: String, message: String) {
-        val channelId = "synapse_alert_channel"
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
-        
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = android.app.NotificationChannel(
-                channelId,
-                "Synapse Alerts",
-                android.app.NotificationManager.IMPORTANCE_DEFAULT
-            )
-            manager.createNotificationChannel(channel)
-        }
-        
-        val builder = androidx.core.app.NotificationCompat.Builder(context, channelId)
-            .setContentTitle(title)
-            .setContentText(message)
-            .setSmallIcon(R.drawable.synapse_logo_silhouette)
-            .setAutoCancel(true)
-            .setPriority(androidx.core.app.NotificationCompat.PRIORITY_DEFAULT)
-            
-        manager.notify(notificationIdCounter++, builder.build())
     }
 
     private fun convertUriToPath(context: Context, uri: Uri): String {

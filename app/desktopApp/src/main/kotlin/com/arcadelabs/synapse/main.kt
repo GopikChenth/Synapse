@@ -10,11 +10,14 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import com.arcadelabs.synapse.core.designsystem.SynapseTheme
 import com.arcadelabs.synapse.core.di.coreDiModule
+import com.arcadelabs.synapse.core.network.SynapseApiClient
 import com.arcadelabs.synapse.daemon.DaemonState
 import com.arcadelabs.synapse.daemon.DaemonStartupScreen
 import com.arcadelabs.synapse.daemon.DesktopDaemonManager
 import com.arcadelabs.synapse.di.appDiModule
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import org.koin.core.context.startKoin
 import org.jetbrains.compose.resources.painterResource
@@ -110,6 +113,18 @@ fun main(args: Array<String>) {
         // Track window visibility
         var isWindowVisible by remember { mutableStateOf(true) }
         var hasShownBackgroundNotification by remember { mutableStateOf(false) }
+        val apiClient: SynapseApiClient = org.koin.compose.koinInject()
+
+        LaunchedEffect(isReady, isWindowVisible) {
+            if (!isReady || isWindowVisible) return@LaunchedEffect
+            while (isActive) {
+                if (runCatching { apiClient.getPendingDevices().isNotEmpty() }.getOrDefault(false)) {
+                    isWindowVisible = true
+                    break
+                }
+                delay(3000)
+            }
+        }
 
         // Optimize memory usage when backgrounded in the system tray
         LaunchedEffect(isWindowVisible, isReady) {

@@ -46,6 +46,7 @@ import com.arcadelabs.synapse.SynapseBackHandler
 import com.arcadelabs.synapse.ui.ConfirmDialog
 import com.arcadelabs.synapse.ui.FolderOfferDialog
 import com.arcadelabs.synapse.ui.PairingRequestDialog
+import com.arcadelabs.synapse.ui.PairingRequestSentDialog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
@@ -105,7 +106,6 @@ fun App(
     openUrl: ((String) -> Unit)? = null,
     exitApp: (() -> Unit)? = null,
     onRunBehaviorChanged: ((RunBehavior) -> Unit)? = null,
-    showNotification: ((title: String, message: String) -> Unit)? = null,
     deviceModelName: String = "",
     // True only on platforms whose boot hook honours the "Start on boot" setting (Android).
     supportsStartOnBoot: Boolean = false,
@@ -120,20 +120,6 @@ fun App(
     val selectedTheme by preferencesHelper.themeFlow.collectAsState()
     val themeMode by preferencesHelper.themeModeFlow.collectAsState()
     val pendingDevices by deviceViewModel.pendingDevices.collectAsState()
-    val shownNotifications = remember { mutableSetOf<String>() }
-    LaunchedEffect(pendingDevices) {
-        if (pendingDevices.isNotEmpty()) {
-            pendingDevices.forEach { (pendingId, pendingDevice) ->
-                if (!shownNotifications.contains(pendingId)) {
-                    shownNotifications.add(pendingId)
-                    showNotification?.invoke(
-                        "Incoming Pairing Request",
-                        "Device: ${pendingDevice.name.ifEmpty { "Unnamed" }} wants to pair"
-                    )
-                }
-            }
-        }
-    }
 
     LaunchedEffect(deviceModelName) {
         if (deviceModelName.isNotEmpty()) {
@@ -706,6 +692,11 @@ fun App(
                         },
                         onDismiss = { deviceViewModel.dismissPendingDevice(pendingId) }
                     )
+                }
+
+                val requestSent by deviceViewModel.pairingRequestSent.collectAsState()
+                if (requestSent && pendingDevices.isEmpty() && !isAddDeviceDialogOpen) {
+                    PairingRequestSentDialog(onDismiss = deviceViewModel::acknowledgePairingRequestSent)
                 }
 
                 // Incoming Folder Request Dialog Overlay
