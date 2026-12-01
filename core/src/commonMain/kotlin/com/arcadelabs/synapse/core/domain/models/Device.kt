@@ -1,5 +1,7 @@
 package com.arcadelabs.synapse.core.domain.models
 
+import io.ktor.http.decodeURLQueryComponent
+import io.ktor.http.encodeURLParameter
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -25,49 +27,18 @@ fun String.normalizeDeviceId(): String {
  */
 fun String.formatDeviceId(): String = normalizeDeviceId().chunked(7).joinToString("-")
 
-fun String.parseDeviceQr(): String {
-    val cleaned = this.trim()
-    if (cleaned.startsWith("syncthing://", ignoreCase = true)) {
-        val uriPart = cleaned.substring("syncthing://".length)
-        return uriPart.substringBefore("?").substringBefore("/").normalizeDeviceId()
-    }
-    return cleaned.normalizeDeviceId()
-}
+private const val DEVICE_QR_PREFIX = "syncthing://"
 
-private fun decodeUrlComponent(input: String): String {
-    val sb = StringBuilder()
-    var i = 0
-    while (i < input.length) {
-        val c = input[i]
-        if (c == '%') {
-            if (i + 2 < input.length) {
-                val hex = input.substring(i + 1, i + 3)
-                try {
-                    sb.append(hex.toInt(16).toChar())
-                } catch (_: Exception) {
-                    sb.append(c)
-                    sb.append(hex)
-                }
-                i += 3
-            } else {
-                sb.append(c)
-                i++
-            }
-        } else if (c == '+') {
-            sb.append(' ')
-            i++
-        } else {
-            sb.append(c)
-            i++
-        }
-    }
-    return sb.toString()
-}
+fun deviceQrPayload(deviceId: String, deviceName: String): String =
+    if (deviceName.isBlank()) deviceId
+    else "$DEVICE_QR_PREFIX$deviceId?name=${deviceName.encodeURLParameter()}"
+
+fun String.parseDeviceQr(): String = parseDeviceQrDetails().first
 
 fun String.parseDeviceQrDetails(): Pair<String, String> {
     val cleaned = this.trim()
-    if (cleaned.startsWith("syncthing://", ignoreCase = true)) {
-        val uriPart = cleaned.substring("syncthing://".length)
+    if (cleaned.startsWith(DEVICE_QR_PREFIX, ignoreCase = true)) {
+        val uriPart = cleaned.substring(DEVICE_QR_PREFIX.length)
         val deviceId = uriPart.substringBefore("?").substringBefore("/").normalizeDeviceId()
         
         val query = uriPart.substringAfter("?", "")
@@ -80,11 +51,8 @@ fun String.parseDeviceQrDetails(): Pair<String, String> {
             ""
         }
         
-        val decodedName = try {
-            decodeUrlComponent(nameParam)
-        } catch (_: Exception) {
-            nameParam.replace("+", " ").replace("%20", " ")
-        }
+        val decodedName = runCatching { nameParam.decodeURLQueryComponent(plusIsSpace = true) }
+            .getOrDefault(nameParam)
         
         return Pair(deviceId, decodedName)
     }

@@ -19,6 +19,9 @@ interface PreferencesHelper {
     /** Whether to accept incoming folder shares automatically */
     var autoAcceptFolders: Boolean
 
+    fun isDeviceRemoved(deviceId: String): Boolean
+    fun setDeviceRemoved(deviceId: String, removed: Boolean)
+
     /** Path to the engine's config.xml file on disk (platform-dependent) */
     var configFilePath: String
 

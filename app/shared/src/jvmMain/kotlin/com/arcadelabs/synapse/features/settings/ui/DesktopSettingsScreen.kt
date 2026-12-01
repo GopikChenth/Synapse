@@ -22,7 +22,9 @@ import com.arcadelabs.synapse.core.designsystem.components.SettingsSwitchItem
 import com.arcadelabs.synapse.core.designsystem.components.SettingsTextField
 import com.arcadelabs.synapse.core.designsystem.components.SettingsThemeItem
 import com.arcadelabs.synapse.core.designsystem.components.SettingsThemeModeItem
+import com.arcadelabs.synapse.core.domain.models.deviceQrPayload
 import com.arcadelabs.synapse.core.network.SynapseApiClient
+import com.arcadelabs.synapse.daemon.DesktopDaemonManager
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -132,11 +134,8 @@ fun DesktopSettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (state.deviceId.isNotEmpty()) {
-                        val qrText = if (state.deviceName.isNotEmpty()) {
-                            "syncthing://${state.deviceId}?name=${state.deviceName}"
-                        } else {
-                            state.deviceId
-                        }
+                        val deviceName = state.deviceName.ifBlank { DesktopDaemonManager.localDeviceName }
+                        val qrText = deviceQrPayload(state.deviceId, deviceName)
                         // QR codes need fixed dark-on-white to scan reliably.
                         Surface(color = Color.White, shape = MaterialTheme.shapes.small) {
                             DesktopQrCodeView(

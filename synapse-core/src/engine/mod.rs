@@ -539,6 +539,26 @@ impl SyncEngine {
         result
     }
 
+    /// True when the file on disk is not what the index last recorded: it exists but
+    /// is untracked (or tracked as deleted), or its size or mtime changed.
+    fn disk_differs_from_record(path: &Path, record: Option<&FileRecord>) -> bool {
+        let meta = match fs::metadata(path) {
+            Ok(m) if m.is_file() => m,
+            _ => return false,
+        };
+        let record = match record {
+            Some(r) if !r.is_deleted => r,
+            _ => return true,
+        };
+        let mtime_nanos = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos() as i64)
+            .unwrap_or(0);
+        meta.len() != record.size || mtime_nanos != record.mtime_nanos
+    }
+
     fn reconcile_remote_revision_inner(
         &self,
         folder_id: &str,
@@ -581,7 +601,36 @@ impl SyncEngine {
             remote_chunk_hashes,
         )?;
 
-        let local_file = self.storage.get_file(folder_id, &rel_clean)?;
+        // Never overwrite local work the index doesn't know about yet. If the file on
+        // disk is untracked, or its size/mtime no longer match the index (an edit
+        // the watcher or scanner hasn't processed), index it now so the decision
+        // below sees it as a real local revision: divergent edits then go through
+        // merge/quarantine instead of being clobbered by the incoming version.
+        let mut local_file = self.storage.get_file(folder_id, &rel_clean)?;
+        if Self::disk_differs_from_record(&local_path, local_file.as_ref()) {
+            if folder.parsed_sync_mode().can_send() {
+                info!("Indexing unscanned local changes to {}/{} before applying remote", folder_id, rel_clean);
+                self.index_single_file(folder_id, &rel_clean)?;
+                local_file = self.storage.get_file(folder_id, &rel_clean)?;
+            } else if fs::read(&local_path).ok().as_deref() != Some(remote_payload) {
+                // Receive-only folders never index local edits. The remote version
+                // wins by design, but keep a copy of the local file first.
+                match crate::engine::fs_utils::archive_file_version(&base_path, &rel_clean) {
+                    Ok(Some(saved)) => warn!(
+                        "Receive-only folder {}: local changes to {} saved to {} before overwrite",
+                        folder_id, rel_clean, saved.display()
+                    ),
+                    Ok(None) => {}
+                    Err(e) => {
+                        return Err(format!(
+                            "Refusing to overwrite locally changed {}/{}: backup failed: {}",
+                            folder_id, rel_clean, e
+                        )
+                        .into())
+                    }
+                }
+            }
+        }
 
         match local_file {
             None => {
@@ -640,7 +689,9 @@ impl SyncEngine {
                             folder.versioning_command.as_deref(),
                         );
                         if local_path.exists() && policy != versioning::VersioningPolicy::None {
-                            let _ = versioning::archive_file(&base_path, &rel_clean, &policy);
+                            if let Err(e) = versioning::archive_file(&base_path, &rel_clean, &policy) {
+                                warn!("Versioning backup of {}/{} failed: {}", folder_id, rel_clean, e);
+                            }
                         }
 
                         // Atomic staging write with timestamp & permission preservation

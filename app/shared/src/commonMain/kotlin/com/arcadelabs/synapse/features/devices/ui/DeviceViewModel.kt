@@ -103,7 +103,8 @@ class DeviceViewModel(
 
     init {
         loadInitial()
-        startPolling()
+        startPolling(::updateDeviceStates)
+        startPolling(::refreshPendingDevices)
     }
 
     private fun mapExceptionToUserMessage(e: Exception, defaultMsg: String): String {
@@ -143,11 +144,11 @@ class DeviceViewModel(
         }
     }
 
-    private fun startPolling() {
+    private fun startPolling(refresh: suspend () -> Unit) {
         viewModelScope.launch {
             while (isActive) {
                 try {
-                    updateDeviceStates()
+                    refresh()
                 } catch (e: Exception) {
                     // Ignore background network transient errors
                 }
@@ -156,50 +157,63 @@ class DeviceViewModel(
         }
     }
 
+    private suspend fun refreshPendingDevices() {
+        val localId = _state.value.myId.ifBlank { apiClient.systemStatus().myID }.normalizeDeviceId()
+        val configuredIds = _state.value.devices.mapTo(mutableSetOf()) { it.id.normalizeDeviceId() }
+        val seen = mutableSetOf<String>()
+        val pending = apiClient.getPendingDevices()
+            .filterKeys {
+                val id = it.normalizeDeviceId()
+                id.isNotEmpty() && id != localId && id !in configuredIds && seen.add(id)
+            }
+        commitState(pendingDevices = pending)
+    }
+
     private suspend fun updateDeviceStates() = coroutineScope {
         val configDeferred = async { apiClient.systemConfig() }
         val connectionsDeferred = async { apiClient.systemConnections() }
         val statusDeferred = async { runCatching { apiClient.systemStatus() }.getOrNull() }
-        val pendingDevicesDeferred = async { runCatching { apiClient.getPendingDevices() }.getOrNull() }
         val pendingFoldersDeferred = async { runCatching { apiClient.getPendingFolders() }.getOrNull() }
 
         val config = configDeferred.await()
         val connectionsResp = connectionsDeferred.await()
         val status = statusDeferred.await()
-        val pendingDevices = pendingDevicesDeferred.await()
         val pendingFolders = pendingFoldersDeferred.await()
 
         val connections = connectionsResp.connections
 
-        val uiDevices = config.devices.map { device ->
-            val conn = connections[device.deviceID]
-            val deviceNormId = device.deviceID.normalizeDeviceId()
-            val sharedFolders = config.folders.filter { folder ->
-                folder.devices.any { it.deviceID.normalizeDeviceId() == deviceNormId }
-            }.map { it.label.ifEmpty { it.id } }
-            
-            DeviceUiModel(
-                id = device.deviceID,
-                name = device.name,
-                addresses = device.addresses,
-                paused = device.paused,
-                connected = conn?.connected ?: false,
-                addressConnected = conn?.address ?: "",
-                clientVersion = conn?.clientVersion ?: "",
-                connectionType = conn?.type ?: "",
-                inBytesTotal = conn?.inBytesTotal ?: 0,
-                outBytesTotal = conn?.outBytesTotal ?: 0,
-                introducer = device.introducer,
-                sharedFolders = sharedFolders
-            )
-        }
+        val localId = status?.myID.orEmpty().ifBlank { _state.value.myId }.normalizeDeviceId()
+        val uiDevices = config.devices
+            .filterNot { it.deviceID.normalizeDeviceId() == localId }
+            .distinctBy { it.deviceID.normalizeDeviceId() }
+            .map { device ->
+                val conn = connections[device.deviceID]
+                val deviceNormId = device.deviceID.normalizeDeviceId()
+                val sharedFolders = config.folders.filter { folder ->
+                    folder.devices.any { it.deviceID.normalizeDeviceId() == deviceNormId }
+                }.map { it.label.ifEmpty { it.id } }
+
+                DeviceUiModel(
+                    id = device.deviceID,
+                    name = device.name,
+                    addresses = device.addresses,
+                    paused = device.paused,
+                    connected = conn?.connected ?: false,
+                    addressConnected = conn?.address ?: "",
+                    clientVersion = conn?.clientVersion ?: "",
+                    connectionType = conn?.type ?: "",
+                    inBytesTotal = conn?.inBytesTotal ?: 0,
+                    outBytesTotal = conn?.outBytesTotal ?: 0,
+                    introducer = device.introducer,
+                    sharedFolders = sharedFolders
+                )
+            }
 
         val res = if (uiDevices.isEmpty()) AsyncResource.Empty("No devices connected") else AsyncResource.Success(uiDevices)
         commitState(
             resource = res,
             myId = status?.myID ?: _state.value.myId,
             folders = config.folders,
-            pendingDevices = pendingDevices ?: emptyMap(),
             pendingFolders = pendingFolders ?: emptyMap()
         )
     }
@@ -234,48 +248,28 @@ class DeviceViewModel(
         onSuccess: () -> Unit
     ) {
         val normalizedId = id.normalizeDeviceId()
+        if (normalizedId.isNotEmpty() && normalizedId == _state.value.myId.normalizeDeviceId()) {
+            commitState(resource = AsyncResource.Error("This is your own device ID. Enter the other device’s ID."))
+            return
+        }
         putOperation(DeviceOperation.Creating(normalizedId, name))
         commitState()
 
         viewModelScope.launch {
             try {
-                val currentConfig = apiClient.systemConfig()
-                
-                val newDevice = Device(
-                    deviceID = normalizedId,
-                    name = name,
-                    addresses = addresses,
-                    paused = paused,
-                    introducer = introducer
+                apiClient.saveDevice(
+                    Device(
+                        deviceID = id,
+                        name = name,
+                        addresses = addresses,
+                        paused = paused,
+                        introducer = introducer
+                    ),
+                    sharedFolders
                 )
-
-                val updatedFolders = currentConfig.folders.map { folder ->
-                    if (sharedFolders.contains(folder.id)) {
-                        if (folder.devices.none { it.deviceID.normalizeDeviceId() == normalizedId }) {
-                            folder.copy(devices = folder.devices + FolderDeviceReference(normalizedId))
-                        } else {
-                            folder
-                        }
-                    } else {
-                        folder.copy(devices = folder.devices.filter { it.deviceID.normalizeDeviceId() != normalizedId })
-                    }
-                }
-                
-                val updatedDevices = currentConfig.devices.filter { it.deviceID.normalizeDeviceId() != normalizedId } + newDevice
-                val updatedConfig = currentConfig.copy(
-                    devices = updatedDevices,
-                    folders = updatedFolders
-                )
-                
-                apiClient.updateSystemConfig(updatedConfig)
                 try {
-                    apiClient.dismissPendingDevice(id)
-                    apiClient.dismissPendingDevice(normalizedId)
+                    refreshPendingDevices()
                 } catch (_: Exception) {}
-                val currentPending = _pendingDevices.value
-                _pendingDevices.value = currentPending.filterKeys { 
-                    it.normalizeDeviceId() != normalizedId && it.lowercase() != id.lowercase() 
-                }
                 removeOperation(normalizedId)
                 try {
                     updateDeviceStates()
@@ -304,48 +298,19 @@ class DeviceViewModel(
 
         viewModelScope.launch {
             try {
-                val currentConfig = apiClient.systemConfig()
-                
-                val existingDevice = currentConfig.devices.firstOrNull { it.deviceID.normalizeDeviceId() == normalizedId }
-                // autoAcceptFolders / untrusted are no longer edited; copy() keeps their current values.
-                val updatedDevice = (existingDevice ?: Device(deviceID = normalizedId)).copy(
-                    name = name,
-                    addresses = addresses,
-                    paused = paused,
-                    introducer = introducer
+                apiClient.saveDevice(
+                    Device(
+                        deviceID = id,
+                        name = name,
+                        addresses = addresses,
+                        paused = paused,
+                        introducer = introducer
+                    ),
+                    sharedFolders
                 )
-
-                val updatedFolders = currentConfig.folders.map { folder ->
-                    if (sharedFolders.contains(folder.id)) {
-                        val existingRef = folder.devices.firstOrNull { it.deviceID.normalizeDeviceId() == normalizedId }
-                        if (existingRef != null) {
-                            folder
-                        } else {
-                            folder.copy(devices = folder.devices + FolderDeviceReference(normalizedId))
-                        }
-                    } else {
-                        folder.copy(devices = folder.devices.filter { it.deviceID.normalizeDeviceId() != normalizedId })
-                    }
-                }
-                
-                val updatedDevices = currentConfig.devices.map {
-                    if (it.deviceID.normalizeDeviceId() == normalizedId) updatedDevice else it
-                }
-                
-                val updatedConfig = currentConfig.copy(
-                    devices = updatedDevices,
-                    folders = updatedFolders
-                )
-                
-                apiClient.updateSystemConfig(updatedConfig)
                 try {
-                    apiClient.dismissPendingDevice(id)
-                    apiClient.dismissPendingDevice(normalizedId)
+                    refreshPendingDevices()
                 } catch (_: Exception) {}
-                val currentPending = _pendingDevices.value
-                _pendingDevices.value = currentPending.filterKeys { 
-                    it.normalizeDeviceId() != normalizedId && it.lowercase() != id.lowercase() 
-                }
                 removeOperation(normalizedId)
                 try {
                     updateDeviceStates()
@@ -360,17 +325,12 @@ class DeviceViewModel(
     }
 
     fun acceptPendingDeviceDirect(deviceId: String) {
-        val norm = deviceId.normalizeDeviceId()
-        val currentPending = _pendingDevices.value
-        _pendingDevices.value = currentPending.filterKeys { 
-            it.normalizeDeviceId() != norm && it.lowercase() != deviceId.lowercase() 
-        }
         viewModelScope.launch {
             try {
-                apiClient.acceptPendingDevice(deviceId)
-                try {
-                    apiClient.acceptPendingDevice(norm)
-                } catch (_: Exception) {}
+                if (!apiClient.acceptPendingDevice(deviceId)) {
+                    throw SynapseApiException("Could not accept the pairing request.")
+                }
+                refreshPendingDevices()
                 updateDeviceStates()
             } catch (e: Exception) {
                 val errMsg = mapExceptionToUserMessage(e, "Failed to accept pending device")
@@ -380,18 +340,10 @@ class DeviceViewModel(
     }
 
     fun dismissPendingDevice(deviceId: String) {
-        val norm = deviceId.normalizeDeviceId()
-        val currentPending = _pendingDevices.value
-        _pendingDevices.value = currentPending.filterKeys { 
-            it.normalizeDeviceId() != norm && it.lowercase() != deviceId.lowercase() 
-        }
         viewModelScope.launch {
             try {
                 apiClient.dismissPendingDevice(deviceId)
-                try {
-                    apiClient.dismissPendingDevice(norm)
-                } catch (_: Exception) {}
-                updateDeviceStates()
+                refreshPendingDevices()
             } catch (e: Exception) {
                 val errMsg = mapExceptionToUserMessage(e, "Failed to dismiss pending device")
                 commitState(resource = AsyncResource.Error(errMsg, e))
@@ -438,11 +390,10 @@ class DeviceViewModel(
 
         viewModelScope.launch {
             try {
-                // DELETE /rest/config/devices/:id — the engine resolves the id format and also
-                // drops the device's folder shares and pending invitations.
                 apiClient.deleteDevice(deviceId)
                 removeOperation(normalizedId)
                 updateDeviceStates()
+                refreshPendingDevices()
             } catch (e: Exception) {
                 removeOperation(normalizedId)
                 val errMsg = mapExceptionToUserMessage(e, "Failed to delete device")

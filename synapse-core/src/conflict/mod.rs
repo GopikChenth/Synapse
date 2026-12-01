@@ -16,6 +16,7 @@ use tracing::{info, warn};
 
 use crate::chunker::Chunker;
 use crate::dag::RevisionNode;
+use crate::engine::fs_utils::atomic_write_file;
 use crate::storage::{FileRecord, RevisionRecord, StorageEngine};
 
 /// Event sent over WebSocket to UI clients.
@@ -222,6 +223,92 @@ impl ConflictEngine {
         }
     }
 
+    /// Modification time of a file on disk in Unix nanoseconds (0 if unavailable).
+    fn disk_mtime_nanos(path: &Path) -> i64 {
+        fs::metadata(path)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos() as i64)
+            .unwrap_or(0)
+    }
+
+    /// Permissions recorded for a file, so rewrites keep e.g. the executable bit.
+    fn recorded_permissions(&self, folder_id: &str, relative_path: &str) -> u32 {
+        self.storage
+            .get_file(folder_id, relative_path)
+            .ok()
+            .flatten()
+            .map(|f| f.permissions)
+            .unwrap_or(0o644)
+    }
+
+    /// Stores `content` as a two-parent merge revision of `local_rev` and `remote_rev`.
+    /// When `write_to_disk` is set the file is replaced atomically first (temp file,
+    /// fsync, rename). The file record uses the on-disk mtime so the next scan does
+    /// not mistake the merge for a fresh local edit.
+    fn record_merge(
+        &self,
+        folder_id: &str,
+        relative_path: &str,
+        full_path: &Path,
+        local_rev: &str,
+        remote_rev: &str,
+        content: &[u8],
+        write_to_disk: bool,
+    ) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
+        let permissions = self.recorded_permissions(folder_id, relative_path);
+        if write_to_disk {
+            atomic_write_file(full_path, content, None, Some(permissions))?;
+        }
+        let mtime_nanos = Self::disk_mtime_nanos(full_path);
+
+        let (chunks, manifest) = self.chunker.chunk_slice(content);
+        for (info, data) in &chunks {
+            self.storage.put_chunk(&info.chunk_hash, data)?;
+        }
+        let chunk_hashes: Vec<String> = chunks.into_iter().map(|(c, _)| c.chunk_hash).collect();
+
+        let merge_rev = RevisionNode::new(
+            vec![local_rev.to_string(), remote_rev.to_string()],
+            manifest,
+            self.device_id.clone(),
+            chrono::Utc::now().timestamp_millis() as u64,
+            mtime_nanos,
+            content.len() as u64,
+        );
+
+        self.storage.insert_revision(
+            &RevisionRecord {
+                revision_hash: merge_rev.revision_hash.clone(),
+                parent_1: Some(local_rev.to_string()),
+                parent_2: Some(remote_rev.to_string()),
+                manifest_hash: merge_rev.manifest_hash.clone(),
+                author_device: self.device_id.clone(),
+                created_at: chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0),
+            },
+            &chunk_hashes,
+        )?;
+
+        self.storage.upsert_file(&FileRecord {
+            folder_id: folder_id.to_string(),
+            relative_path: relative_path.to_string(),
+            size: content.len() as u64,
+            mtime_nanos,
+            current_revision: merge_rev.revision_hash.clone(),
+            is_deleted: false,
+            permissions,
+        })?;
+
+        let _ = self.event_sender.send(CoreEvent::FileChanged {
+            folder_id: folder_id.to_string(),
+            relative_path: relative_path.to_string(),
+            revision: merge_rev.revision_hash.clone(),
+        });
+
+        Ok(merge_rev.revision_hash)
+    }
+
     /// Attempts reconciliation of incoming remote version against local disk file.
     /// Follows the 3-Tier Multi-Strategy Pipeline.
     pub fn handle_divergence(
@@ -247,80 +334,71 @@ impl ConflictEngine {
             Vec::new()
         };
 
+        // Both sides already hold the same bytes: nothing to merge. Record a merge
+        // revision so the histories join and the divergence does not recur.
+        if full_local_path.exists() && local_payload.as_slice() == remote_payload {
+            info!("Diverged histories with identical content for {}/{}; joining", folder_id, relative_path);
+            self.record_merge(folder_id, relative_path, &full_local_path, local_rev, remote_rev, remote_payload, false)?;
+            return Ok(true);
+        }
+
         let is_text = Self::is_text_file(relative_path, &local_payload)
             && Self::is_text_file(relative_path, remote_payload);
 
         let mut auto_merge_attempted = false;
         let mut overlapping_lines = 0;
 
-        // Tier 1: Try automated 3-way semantic merge for text files
-        if is_text {
+        // Tier 1: Try automated 3-way semantic merge for text files.
+        // A merge is only safe with a known common ancestor whose content we can
+        // actually read, and with all three versions being valid UTF-8 (lossy
+        // decoding would write U+FFFD into the user's file). Anything else goes
+        // to quarantine instead of guessing.
+        let base_payload = match base_rev {
+            Some(brev) => match self.storage.read_file_from_revision(brev) {
+                Ok(bytes) => Some(bytes),
+                Err(e) => {
+                    warn!(
+                        "Merge base {} for {}/{} is unreadable ({}); quarantining instead of merging",
+                        brev, folder_id, relative_path, e
+                    );
+                    None
+                }
+            },
+            None => {
+                info!("No common ancestor for {}/{}; quarantining", folder_id, relative_path);
+                None
+            }
+        };
+
+        let texts = match (&base_payload, is_text) {
+            (Some(base), true) => match (
+                std::str::from_utf8(base),
+                std::str::from_utf8(&local_payload),
+                std::str::from_utf8(remote_payload),
+            ) {
+                (Ok(b), Ok(l), Ok(r)) => Some((b, l, r)),
+                _ => None,
+            },
+            _ => None,
+        };
+
+        if let Some((base_str, local_str, remote_str)) = texts {
             auto_merge_attempted = true;
-            let base_payload = match base_rev {
-                Some(brev) => self.storage.read_file_from_revision(brev).unwrap_or_default(),
-                None => Vec::new(),
-            };
-
-            let base_str = String::from_utf8_lossy(&base_payload);
-            let local_str = String::from_utf8_lossy(&local_payload);
-            let remote_str = String::from_utf8_lossy(remote_payload);
-
-            match diff3::merge3(&base_str, &local_str, &remote_str) {
+            match diff3::merge3(base_str, local_str, remote_str) {
                 diff3::MergeResult::Clean(merged_text) => {
                     info!(
                         "Tier 1 Clean 3-Way Auto-Merge succeeded for {}/{}",
                         folder_id, relative_path
                     );
-
-                    // Write merged content atomically to disk
-                    let temp_file = full_local_path.with_extension("tmp_synapse");
-                    fs::write(&temp_file, merged_text.as_bytes())?;
-                    fs::rename(&temp_file, &full_local_path)?;
-
-                    // Index the newly merged file with a 2-parent merge revision
-                    let (chunks, manifest) = self.chunker.chunk_slice(merged_text.as_bytes());
-                    for (info, data) in &chunks {
-                        self.storage.put_chunk(&info.chunk_hash, data)?;
-                    }
-
-                    let chunk_hashes: Vec<String> = chunks.into_iter().map(|(c, _)| c.chunk_hash).collect();
-                    let merge_rev = RevisionNode::new(
-                        vec![local_rev.to_string(), remote_rev.to_string()],
-                        manifest,
-                        self.device_id.clone(),
-                        chrono::Utc::now().timestamp_millis() as u64,
-                        chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0),
-                        merged_text.len() as u64,
-                    );
-
-                    self.storage.insert_revision(
-                        &RevisionRecord {
-                            revision_hash: merge_rev.revision_hash.clone(),
-                            parent_1: Some(local_rev.to_string()),
-                            parent_2: Some(remote_rev.to_string()),
-                            manifest_hash: merge_rev.manifest_hash.clone(),
-                            author_device: self.device_id.clone(),
-                            created_at: chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0),
-                        },
-                        &chunk_hashes,
+                    self.record_merge(
+                        folder_id,
+                        relative_path,
+                        &full_local_path,
+                        local_rev,
+                        remote_rev,
+                        merged_text.as_bytes(),
+                        true,
                     )?;
-
-                    self.storage.upsert_file(&FileRecord {
-                        folder_id: folder_id.to_string(),
-                        relative_path: relative_path.to_string(),
-                        size: merged_text.len() as u64,
-                        mtime_nanos: merge_rev.mtime_nanos,
-                        current_revision: merge_rev.revision_hash.clone(),
-                        is_deleted: false,
-                        permissions: 0o644,
-                    })?;
-
-                    let _ = self.event_sender.send(CoreEvent::FileChanged {
-                        folder_id: folder_id.to_string(),
-                        relative_path: relative_path.to_string(),
-                        revision: merge_rev.revision_hash,
-                    });
-
                     return Ok(true);
                 }
                 diff3::MergeResult::Conflict { overlapping_lines_count, .. } => {
@@ -417,9 +495,8 @@ impl ConflictEngine {
                 let staged_path = PathBuf::from(&conflict.staged_payload_path);
                 if staged_path.exists() {
                     let remote_bytes = fs::read(&staged_path)?;
-                    let tmp = local_path.with_extension("tmp_synapse");
-                    fs::write(&tmp, &remote_bytes)?;
-                    fs::rename(&tmp, &local_path)?;
+                    let permissions = self.recorded_permissions(&conflict.folder_id, &conflict.relative_path);
+                    atomic_write_file(&local_path, &remote_bytes, None, Some(permissions))?;
 
                     // Index newly accepted remote file
                     let (chunks, _manifest) = self.chunker.chunk_slice(&remote_bytes);
@@ -431,10 +508,10 @@ impl ConflictEngine {
                         folder_id: conflict.folder_id.clone(),
                         relative_path: conflict.relative_path.clone(),
                         size: remote_bytes.len() as u64,
-                        mtime_nanos: chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0),
+                        mtime_nanos: Self::disk_mtime_nanos(&local_path),
                         current_revision: conflict.remote_revision.clone(),
                         is_deleted: false,
-                        permissions: 0o644,
+                        permissions,
                     })?;
                 }
                 self.storage.resolve_conflict(conflict_id)?;
@@ -446,46 +523,15 @@ impl ConflictEngine {
                     .as_ref()
                     .ok_or("merged_content required for CUSTOM_MERGE")?;
 
-                let tmp = local_path.with_extension("tmp_synapse");
-                fs::write(&tmp, content.as_bytes())?;
-                fs::rename(&tmp, &local_path)?;
-
-                let (chunks, manifest) = self.chunker.chunk_slice(content.as_bytes());
-                for (info, data) in &chunks {
-                    self.storage.put_chunk(&info.chunk_hash, data)?;
-                }
-
-                let chunk_hashes: Vec<String> = chunks.into_iter().map(|(c, _)| c.chunk_hash).collect();
-                let merge_rev = RevisionNode::new(
-                    vec![conflict.local_revision.clone(), conflict.remote_revision.clone()],
-                    manifest,
-                    self.device_id.clone(),
-                    chrono::Utc::now().timestamp_millis() as u64,
-                    chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0),
-                    content.len() as u64,
-                );
-
-                self.storage.insert_revision(
-                    &RevisionRecord {
-                        revision_hash: merge_rev.revision_hash.clone(),
-                        parent_1: Some(conflict.local_revision.clone()),
-                        parent_2: Some(conflict.remote_revision.clone()),
-                        manifest_hash: merge_rev.manifest_hash.clone(),
-                        author_device: self.device_id.clone(),
-                        created_at: chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0),
-                    },
-                    &chunk_hashes,
+                self.record_merge(
+                    &conflict.folder_id,
+                    &conflict.relative_path,
+                    &local_path,
+                    &conflict.local_revision,
+                    &conflict.remote_revision,
+                    content.as_bytes(),
+                    true,
                 )?;
-
-                self.storage.upsert_file(&FileRecord {
-                    folder_id: conflict.folder_id.clone(),
-                    relative_path: conflict.relative_path.clone(),
-                    size: content.len() as u64,
-                    mtime_nanos: merge_rev.mtime_nanos,
-                    current_revision: merge_rev.revision_hash,
-                    is_deleted: false,
-                    permissions: 0o644,
-                })?;
 
                 self.storage.resolve_conflict(conflict_id)?;
             }

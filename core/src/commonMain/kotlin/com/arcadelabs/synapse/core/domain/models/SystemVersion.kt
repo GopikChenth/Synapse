@@ -14,7 +14,8 @@ data class SystemVersion(
     @SerialName("latestVersion") val latestVersion: String = "",
     @SerialName("upgradeAvailable") val upgradeAvailable: Boolean = false,
     @SerialName("arch") val arch: String = "",
-    @SerialName("os") val os: String = ""
+    @SerialName("os") val os: String = "",
+    @SerialName("codename") val codename: String = ""
 )
 
 /**
@@ -24,4 +25,5 @@ data class SystemVersion(
 fun SystemVersion.isSynapseCore(): Boolean =
     longVersion.contains("Native Rust", ignoreCase = true) ||
         longVersion.contains("synapse", ignoreCase = true) ||
-        currentVersion.contains("synapse", ignoreCase = true)
+        currentVersion.contains("synapse", ignoreCase = true) ||
+        codename.contains("synapse", ignoreCase = true)

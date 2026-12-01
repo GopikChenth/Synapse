@@ -1,7 +1,11 @@
+@file:OptIn(ExperimentalSerializationApi::class)
+
 package com.arcadelabs.synapse.core.domain.models
 
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonNames
 
 @Serializable
 data class ConnectionServiceEntry(
@@ -14,8 +18,8 @@ data class ConnectionServiceEntry(
 data class SystemStatus(
     @SerialName("alloc") val alloc: Long = 0,
     @SerialName("sys") val sys: Long = 0,
-    @SerialName("myID") val myID: String = "",
-    @SerialName("uptime") val uptime: Long = 0,
+    @SerialName("myID") @JsonNames("device_id") val myID: String = "",
+    @SerialName("uptime") @JsonNames("uptime_seconds") val uptime: Long = 0,
     @SerialName("guiAddressUsed") val guiAddressUsed: String = "",
     @SerialName("startTime") val startTime: String = "",
     @SerialName("cpuPercent") val cpuPercent: Double = 0.0,

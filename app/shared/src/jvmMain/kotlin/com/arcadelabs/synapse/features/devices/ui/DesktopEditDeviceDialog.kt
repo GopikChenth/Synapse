@@ -47,21 +47,8 @@ fun DesktopEditDeviceDialog(
         }
     }
     
-    val folderPasswords = remember {
-        mutableStateMapOf<String, String>().apply {
-            folders.forEach { folder ->
-                val ref = folder.devices.firstOrNull { it.deviceID.lowercase() == device.id.lowercase() }
-                if (ref != null && ref.encryptionPassword.isNotEmpty()) {
-                    put(folder.id, ref.encryptionPassword)
-                }
-            }
-        }
-    }
-
     var isIntroducer by remember { mutableStateOf(device.introducer) }
-    var isAutoAccept by remember { mutableStateOf(device.autoAcceptFolders) }
     var isPaused by remember { mutableStateOf(device.paused) }
-    var isUntrusted by remember { mutableStateOf(device.untrusted) }
     var customSyncConditions by remember { mutableStateOf(false) }
 
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -225,20 +212,6 @@ fun DesktopEditDeviceDialog(
                                     },
                                 )
                             }
-
-                            if (isChecked) {
-                                OutlinedTextField(
-                                    value = folderPasswords[folder.id] ?: "",
-                                    onValueChange = { pwd ->
-                                        folderPasswords[folder.id] = pwd
-                                    },
-                                    label = { Text("If untrusted, enter encryption password", style = MaterialTheme.typography.bodySmall) },
-                                    singleLine = true,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(start = 24.dp, bottom = 4.dp)
-                                )
-                            }
                         }
                     }
                 }
@@ -261,22 +234,6 @@ fun DesktopEditDeviceDialog(
                     )
                 }
 
-                // 6. Auto Accept Switch
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Auto Accept",
-                        style = MaterialTheme.typography.bodyLarge
-                    )
-                    Switch(
-                        checked = isAutoAccept,
-                        onCheckedChange = { isAutoAccept = it },
-                    )
-                }
-
                 // 7. Pause Device Switch
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -290,30 +247,6 @@ fun DesktopEditDeviceDialog(
                     Switch(
                         checked = isPaused,
                         onCheckedChange = { isPaused = it },
-                    )
-                }
-
-                // 8. Untrusted Device Switch
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Untrusted Device",
-                            style = MaterialTheme.typography.bodyLarge
-                        )
-                        Switch(
-                            checked = isUntrusted,
-                            onCheckedChange = { isUntrusted = it },
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "All folders shared with this device must be protected by a password, such that all sent data is unreadable without the given password.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
@@ -373,19 +306,15 @@ fun DesktopEditDeviceDialog(
                             .map { it.trim() }
                             .filter { it.isNotEmpty() }
                         
-                        val sharedFoldersMap = selectedFolders.filter { it.value }.mapValues { (folderId, _) ->
-                            folderPasswords[folderId] ?: ""
-                        }
+                        val sharedFolderIds = selectedFolders.filterValues { it }.keys.toList()
                         
                         viewModel.updateDevice(
                             id = device.id,
                             name = deviceName,
                             addresses = addressList,
                             introducer = isIntroducer,
-                            autoAccept = isAutoAccept,
                             paused = isPaused,
-                            untrusted = isUntrusted,
-                            sharedFolders = sharedFoldersMap,
+                            sharedFolders = sharedFolderIds,
                             onSuccess = onDismiss
                         )
                     },

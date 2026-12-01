@@ -36,6 +36,9 @@ class DesktopDaemonManager {
         val isLinux = !isWindows && !isMac
         val exeName = if (isWindows) "syncthing.exe" else "syncthing"
         val synapseExeName = if (isWindows) "synapse-core.exe" else "synapse-core"
+        val localDeviceName: String by lazy {
+            runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrNull().orEmpty().ifBlank { "Desktop" }
+        }
 
         const val MANAGED_API_KEY  = "synapse-managed-api-key-2025"
         const val MANAGED_BASE_URL = "http://127.0.0.1:8384"
@@ -86,14 +89,29 @@ class DesktopDaemonManager {
         val homeDir = File(synapseDir, "syncthing-home")
         homeDir.mkdirs()
 
-        val existingResult = tryConnectToRunning(localAppData, synapseDir)
-        if (existingResult != null) {
-            println("[Synapse] Connected to existing daemon at ${existingResult.second}")
-            _state.value = DaemonState.Ready(existingResult.first, existingResult.second)
-            return
+        val bundledEngine = if (isWindows) {
+            System.getProperty("compose.application.resources.dir")
+                ?.let { File(it, synapseExeName) }
+                ?.takeIf { it.isFile }
+        } else null
+        val engineInUse = "Another Synapse engine is already running. Exit the other Synapse app from the system tray, then retry."
+        if (bundledEngine != null) {
+            if (pingUrl("$MANAGED_BASE_URL/api/v1/system/ping", MANAGED_API_KEY) ||
+                pingApi(MANAGED_BASE_URL, MANAGED_API_KEY)
+            ) {
+                _state.value = DaemonState.Error(engineInUse)
+                return
+            }
+        } else {
+            val existingResult = tryConnectToRunning(localAppData, synapseDir)
+            if (existingResult != null) {
+                println("[Synapse] Connected to existing daemon at ${existingResult.second}")
+                _state.value = DaemonState.Ready(existingResult.first, existingResult.second)
+                return
+            }
         }
 
-        var binFile = resolveExecutableFile(binDir)
+        var binFile = bundledEngine ?: resolveExecutableFile(binDir)
 
         if (!binFile.exists() || binFile.isDirectory) {
             _state.value = DaemonState.Downloading(0f)
@@ -129,14 +147,13 @@ class DesktopDaemonManager {
             val isSynapseCore = binFile.name.contains("synapse-core", ignoreCase = true)
             val logTag = if (isSynapseCore) "[SynapseCore]" else "[LegacyEngine]"
 
-            val hostName = try { java.net.InetAddress.getLocalHost().hostName } catch (_: Exception) { "Desktop" }
             val pb = if (isSynapseCore) {
                 ProcessBuilder(
                     binFile.absolutePath,
                     "-H", homeDir.absolutePath,
                     "-p", "8384",
                     "--token", MANAGED_API_KEY,
-                    "--device-name", hostName,
+                    "--device-name", localDeviceName,
                     "run"
                 )
             } else {
@@ -176,7 +193,7 @@ class DesktopDaemonManager {
 
                 var ready = false
                 var attempts = 0
-                while (attempts < 60 && !ready && !isStopped) {
+                while (attempts < 60 && !ready && !isStopped && proc.isAlive) {
                     if (pingApi(MANAGED_BASE_URL, MANAGED_API_KEY)) {
                         ready = true
                         break
@@ -186,8 +203,15 @@ class DesktopDaemonManager {
                     Thread.sleep(sleepMs)
                 }
 
-                if (!ready) {
-                    _state.value = DaemonState.Error("Daemon ($logTag) did not respond after 30 seconds.")
+                if (isStopped) return
+                if (!ready || !proc.isAlive) {
+                    val message = when {
+                        bundledEngine != null && pingUrl("$MANAGED_BASE_URL/api/v1/system/ping", MANAGED_API_KEY) -> engineInUse
+                        !proc.isAlive -> "Synapse engine exited before it was ready (code ${proc.exitValue()})."
+                        else -> "Daemon ($logTag) did not respond after 30 seconds."
+                    }
+                    proc.destroy()
+                    _state.value = DaemonState.Error(message)
                     return
                 }
 
@@ -212,7 +236,8 @@ class DesktopDaemonManager {
         val userHome = System.getProperty("user.home") ?: "."
         val userDir = File(System.getProperty("user.dir") ?: ".")
 
-        val synapseCandidates = listOf(
+        val synapseCandidates = listOfNotNull(
+            System.getProperty("compose.application.resources.dir")?.let { File(it, synapseExeName) },
             File(userDir, "app/desktopApp/bin/$synapseExeName"),
             File(userDir, "bin/$synapseExeName"),
             File(binDir, synapseExeName),

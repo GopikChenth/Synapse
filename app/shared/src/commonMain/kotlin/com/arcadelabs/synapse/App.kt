@@ -1,5 +1,7 @@
 package com.arcadelabs.synapse
 
+import com.arcadelabs.synapse.core.domain.models.deviceQrPayload
+
 import com.arcadelabs.synapse.core.domain.models.formatDeviceId
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -272,8 +274,11 @@ fun App(
             try {
                 val status = apiClient.systemStatus()
                 localDeviceId = status.myID
-                val config = apiClient.systemConfig()
-                localDeviceName = config.devices.find { it.deviceID.normalizeDeviceId() == status.myID.normalizeDeviceId() }?.name ?: ""
+                localDeviceName = runCatching {
+                    apiClient.systemConfig().devices.find {
+                        it.deviceID.normalizeDeviceId() == status.myID.normalizeDeviceId()
+                    }?.name
+                }.getOrNull().orEmpty().ifBlank { deviceModelName }
             } catch (e: Exception) {
                 localDeviceId = "Error retrieving ID"
                 localDeviceName = ""
@@ -569,11 +574,7 @@ fun App(
                                 val localId = localDeviceId.ifEmpty { "Loading..." }
                                 
                                 if (localId.isNotEmpty() && localId != "Loading..." && localId != "Error retrieving ID") {
-                                    val qrText = if (localDeviceName.isNotEmpty()) {
-                                        "syncthing://$localId?name=${localDeviceName}"
-                                    } else {
-                                        localId
-                                    }
+                                    val qrText = deviceQrPayload(localId, localDeviceName)
                                     // QR codes need a fixed dark-on-white quiet zone to scan reliably,
                                     // so this is the one place that intentionally ignores the theme.
                                     Surface(
@@ -702,7 +703,6 @@ fun App(
                             prefilledDeviceId = pendingId
                             prefilledDeviceName = pendingDevice.name
                             isAddDeviceDialogOpen = true
-                            deviceViewModel.dismissPendingDevice(pendingId)
                         },
                         onDismiss = { deviceViewModel.dismissPendingDevice(pendingId) }
                     )

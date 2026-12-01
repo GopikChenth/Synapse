@@ -8,6 +8,8 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use tracing::warn;
+
 use rusqlite::{OptionalExtension, params, Connection, Result as SqlResult};
 use serde::{Deserialize, Serialize};
 
@@ -1576,16 +1578,7 @@ impl StorageEngine {
         let file_path = self
             .get_chunk_file_path(chunk_hash)
             .ok_or_else(|| format!("invalid chunk hash: {:?}", chunk_hash))?;
-        if let Some(dir) = file_path.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        let exists = file_path.exists();
-
-        if !exists {
-            let mut file = File::create(&file_path)?;
-            file.write_all(data)?;
-            file.sync_all()?;
-        }
+        Self::write_cas_file(&file_path, data)?;
 
         let conn = self.conn.lock().unwrap();
         conn.execute(
@@ -1600,6 +1593,22 @@ impl StorageEngine {
 
     /// Reads chunk payload bytes from the CAS block store.
     pub fn get_chunk(&self, chunk_hash: &str) -> Result<Option<Vec<u8>>, Box<dyn std::error::Error + Send + Sync>> {
+        let buf = match self.read_cas_raw(chunk_hash)? {
+            Some(b) => b,
+            None => return Ok(None),
+        };
+        // Chunks are content-addressed: never hand out bytes that don't match their
+        // name (e.g. a block damaged on disk). Reporting it missing lets callers
+        // re-fetch it from a peer instead of spreading the corruption.
+        if blake3::hash(&buf).to_hex().as_str() != chunk_hash {
+            warn!("CAS chunk {} failed hash verification; treating as missing", chunk_hash);
+            return Ok(None);
+        }
+        Ok(Some(buf))
+    }
+
+    /// Reads a CAS file's bytes without verifying them against the hash.
+    fn read_cas_raw(&self, chunk_hash: &str) -> Result<Option<Vec<u8>>, Box<dyn std::error::Error + Send + Sync>> {
         let file_path = match self.get_chunk_file_path(chunk_hash) {
             Some(p) => p,
             None => return Ok(None),
@@ -1613,6 +1622,31 @@ impl StorageEngine {
         Ok(Some(buf))
     }
 
+    /// Writes a CAS file crash-safely: temp file in the same directory, fsync,
+    /// then rename over the final name. An existing file is kept only if its
+    /// size matches, so a block truncated by an earlier crash gets rewritten.
+    fn write_cas_file(file_path: &Path, data: &[u8]) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        if let Ok(meta) = fs::metadata(file_path) {
+            if meta.len() == data.len() as u64 {
+                return Ok(());
+            }
+            warn!("CAS file {} has wrong size; rewriting", file_path.display());
+        }
+        let dir = file_path.parent().ok_or("CAS path has no parent directory")?;
+        fs::create_dir_all(dir)?;
+        let tmp_path = dir.join(format!(".tmp.{}", uuid::Uuid::new_v4()));
+        let result = (|| -> std::io::Result<()> {
+            let mut file = File::create(&tmp_path)?;
+            file.write_all(data)?;
+            file.sync_all()?;
+            fs::rename(&tmp_path, file_path)
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(&tmp_path);
+        }
+        Ok(result?)
+    }
+
     /// Stores an encrypted chunk envelope in the CAS store for untrusted nodes.
     pub fn put_encrypted_chunk(&self, envelope: &crate::p2p::crypto::EncryptedChunkEnvelope) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let payload = envelope.to_bytes()?;
@@ -1622,7 +1656,8 @@ impl StorageEngine {
 
     /// Reads an encrypted chunk envelope from the CAS store.
     pub fn get_encrypted_chunk(&self, chunk_hash: &str) -> Result<Option<crate::p2p::crypto::EncryptedChunkEnvelope>, Box<dyn std::error::Error + Send + Sync>> {
-        match self.get_chunk(chunk_hash)? {
+        // Envelopes are stored under the plaintext hash, so they cannot be hash-checked here.
+        match self.read_cas_raw(chunk_hash)? {
             Some(data) => {
                 let envelope = crate::p2p::crypto::EncryptedChunkEnvelope::from_bytes(&data)?;
                 Ok(Some(envelope))

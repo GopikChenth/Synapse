@@ -22,6 +22,14 @@ class PreferencesHelperImpl(private val settings: Settings = Settings()) : Prefe
             settings.putBoolean("auto_accept_folders", value)
         }
 
+    override fun isDeviceRemoved(deviceId: String): Boolean =
+        settings.getBoolean("removed_device_$deviceId", false)
+
+    override fun setDeviceRemoved(deviceId: String, removed: Boolean) {
+        val key = "removed_device_$deviceId"
+        if (removed) settings.putBoolean(key, true) else settings.remove(key)
+    }
+
     override var configFilePath: String
         get() = settings.getString("config_file_path", "")
         set(value) {

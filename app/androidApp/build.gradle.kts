@@ -24,6 +24,8 @@ dependencies {
     debugImplementation(libs.compose.uiTooling)
 }
 
+val androidEngineDir = providers.gradleProperty("synapse.androidEngineDir").orNull?.let { file(it) }
+
 android {
     namespace = "com.arcadelabs.synapse"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
@@ -32,10 +34,15 @@ android {
         applicationId = "com.arcadelabs.synapse"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 6
-        versionName = "1.0.6"
+        versionCode = 9
+        versionName = "1.0.9"
         ndk {
             abiFilters.addAll(listOf("arm64-v8a", "armeabi-v7a", "x86_64"))
+        }
+    }
+    if (androidEngineDir != null) {
+        sourceSets.named("main") {
+            jniLibs.setSrcDirs(listOf(androidEngineDir))
         }
     }
     signingConfigs {

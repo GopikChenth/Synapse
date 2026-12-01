@@ -21,6 +21,24 @@ dependencies {
     implementation("net.java.dev.jna:jna-platform:5.14.0")
 }
 
+val windowsEngineResources = layout.buildDirectory.dir("windowsEngineResources")
+val stageWindowsEngine = if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
+    val engine = providers.gradleProperty("synapse.windowsEngine").orNull?.let { file(it) }
+        ?: rootProject.file("bin/synapse-core.exe")
+    tasks.register<Sync>("stageWindowsEngine") {
+        from(provider {
+            require(engine.isFile) { "Synapse Core executable is missing at $engine" }
+            engine
+        }) {
+            into("windows-x64")
+            rename { "synapse-core.exe" }
+        }
+        into(windowsEngineResources)
+    }
+} else {
+    null
+}
+
 compose.desktop {
     application {
         mainClass = "com.arcadelabs.synapse.MainKt"
@@ -37,8 +55,11 @@ compose.desktop {
 
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Exe)
+            if (stageWindowsEngine != null) {
+                appResourcesRootDir.set(windowsEngineResources)
+            }
             packageName = "Synapse"
-            packageVersion = "1.0.5"
+            packageVersion = "1.0.9"
             description = "Synapse - Continuous Peer-to-Peer File Synchronization"
             vendor = "ArcadeLabs"
             windows {
@@ -49,6 +70,12 @@ compose.desktop {
                 iconFile.set(project.file("icon.ico"))
             }
         }
+    }
+}
+
+if (stageWindowsEngine != null) {
+    tasks.matching { it.name == "prepareAppResources" }.configureEach {
+        dependsOn(stageWindowsEngine)
     }
 }
 

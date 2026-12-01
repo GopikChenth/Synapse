@@ -62,9 +62,7 @@ fun DesktopAddDeviceDialog(
                                     name = deviceName,
                                     addresses = addressList,
                                     introducer = isIntroducer,
-                                    autoAccept = isAutoAccept,
                                     paused = isPaused,
-                                    untrusted = isUntrusted,
                                     sharedFolders = selectedFolders.toList(),
                                     onSuccess = onDismiss
                                 )
@@ -231,28 +229,6 @@ fun DesktopAddDeviceDialog(
                 }
             }
 
-            // 6. Auto Accept
-            DesktopDeviceFormField(
-                icon = SynapseIcons.Refresh,
-                title = "Auto Accept",
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Auto Accept",
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Switch(
-                        checked = isAutoAccept,
-                        onCheckedChange = { isAutoAccept = it },
-                    )
-                }
-            }
-
             // 7. Pause Device
             DesktopDeviceFormField(
                 icon = SynapseIcons.Warning,
@@ -273,30 +249,6 @@ fun DesktopAddDeviceDialog(
                         onCheckedChange = { isPaused = it },
                     )
                 }
-            }
-
-            // 8. Untrusted Device
-            DesktopDeviceFormField(icon = SynapseIcons.Lock, title = "Untrusted Device") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Untrusted Device",
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Switch(
-                        checked = isUntrusted,
-                        onCheckedChange = { isUntrusted = it },
-                    )
-                }
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "All folders shared with this device must be protected by a password, such that all sent data is unreadable without the given password.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
     }

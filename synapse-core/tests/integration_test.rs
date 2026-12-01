@@ -2414,7 +2414,7 @@ async fn test_folder_watching_follows_folder_lifecycle() {
         Request::builder().method("POST").uri("/api/v1/folders")
             .header("Authorization", format!("Bearer {}", TEST_TOKEN))
             .header("Content-Type", "application/json")
-            .body(Body::from(format!(r#"{{"folder_id":"live","local_path":"{}"}}"#, dir.display()))).unwrap(),
+            .body(Body::from(serde_json::json!({"folder_id": "live", "local_path": dir.to_string_lossy()}).to_string())).unwrap(),
     ).await.unwrap();
     assert_eq!(res.status(), StatusCode::CREATED);
 

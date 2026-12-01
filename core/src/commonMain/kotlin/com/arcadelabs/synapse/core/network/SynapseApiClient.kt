@@ -8,6 +8,9 @@ import io.ktor.client.request.*
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.*
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 
@@ -53,6 +56,32 @@ interface SynapseApiClient {
      * Preserves unmodeled fields from the current server configuration.
      */
     suspend fun updateSystemConfig(config: EngineConfig)
+
+    suspend fun saveDevice(device: Device, sharedFolderIds: List<String>) {
+        val id = device.deviceID.normalizeDeviceId()
+        val config = systemConfig()
+        val existing = config.devices.find { it.deviceID.normalizeDeviceId() == id }
+        val updated = if (existing == null) device else existing.copy(
+            name = device.name,
+            addresses = device.addresses,
+            paused = device.paused,
+            introducer = device.introducer
+        )
+        val folders = config.folders.map { folder ->
+            val ref = folder.devices.firstOrNull { it.deviceID.normalizeDeviceId() == id }
+            when {
+                folder.id in sharedFolderIds && ref == null ->
+                    folder.copy(devices = folder.devices + FolderDeviceReference(updated.deviceID))
+                folder.id !in sharedFolderIds && ref != null ->
+                    folder.copy(devices = folder.devices.filterNot { it.deviceID.normalizeDeviceId() == id })
+                else -> folder
+            }
+        }
+        updateSystemConfig(config.copy(
+            folders = folders,
+            devices = config.devices.filterNot { it.deviceID.normalizeDeviceId() == id } + updated
+        ))
+    }
 
     /**
      * Retrieves database status metrics for the specified folder.
@@ -280,9 +309,40 @@ internal class SynapseApiClientImpl(
 
     override suspend fun systemConfig(): EngineConfig {
         val key = getOrResolveApiKey()
-        return client.get("$baseUrl/rest/system/config") {
+        val response = client.get("$baseUrl/rest/system/config") {
             authHeaders(key)
-        }.body()
+        }
+        if (response.status != HttpStatusCode.NotFound) return response.body()
+
+        return coroutineScope {
+            val devices = async { coreClient.getDevices() }
+            val folders = coreClient.getFolders().map { folder ->
+                async {
+                    val folderId = folder.folderId.encodeURLPathPart()
+                    val refs = client.get("$baseUrl/api/v1/folders/$folderId/devices") {
+                        authHeaders(key)
+                    }.body<List<String>>()
+                    Folder(
+                        id = folder.folderId,
+                        label = folder.folderId,
+                        path = folder.localPath,
+                        type = folder.syncMode.lowercase(),
+                        paused = folder.isPaused,
+                        devices = refs.map { FolderDeviceReference(it) },
+                        versioning = FolderVersioning(
+                            type = folder.versioningType.lowercase(),
+                            params = buildMap {
+                                put("cleanoutDays", folder.versioningKeepDays.toString())
+                                folder.versioningCommand?.let { put("command", it) }
+                            }
+                        )
+                    )
+                }
+            }.awaitAll()
+            EngineConfig(folders = folders, devices = devices.await().map {
+                Device(it.deviceId, it.name, it.addresses, it.isPaused, it.introducer, untrusted = !it.isTrusted)
+            })
+        }
     }
 
     override suspend fun rawSystemConfig(): String {
@@ -307,6 +367,52 @@ internal class SynapseApiClientImpl(
     override suspend fun updateSystemConfig(config: EngineConfig) {
         val jsonText = json.encodeToString(EngineConfig.serializer(), config)
         updateRawSystemConfig(jsonText)
+    }
+
+    override suspend fun saveDevice(device: Device, sharedFolderIds: List<String>) {
+        val id = device.deviceID.normalizeDeviceId()
+        if (!systemVersion().isSynapseCore()) {
+            super.saveDevice(device, sharedFolderIds)
+            preferencesHelper.setDeviceRemoved(id, false)
+            return
+        }
+
+        fun List<CoreDevice>.findPeer() = find { it.deviceId.normalizeDeviceId() == id }
+        val existing = coreClient.getDevices().findPeer() ?: run {
+            val pending = coreClient.getPendingDevices().find { it.deviceId.normalizeDeviceId() == id }
+                ?: throw SynapseApiException("Device has not been discovered. Open Synapse on both devices on the same local network and try again.")
+            if (!coreClient.acceptPendingDevice(pending.deviceId)) {
+                throw SynapseApiException("Could not accept the device pairing request.")
+            }
+            coreClient.getDevices().findPeer() ?: throw SynapseApiException("The paired device was not found.")
+        }
+        val key = getOrResolveApiKey()
+        val updated = existing.copy(
+            name = device.name.ifBlank { existing.name },
+            addresses = if (device.addresses.isEmpty() || device.addresses == listOf("dynamic")) {
+                existing.addresses
+            } else device.addresses,
+            isPaused = device.paused,
+            introducer = device.introducer
+        )
+        if (updated != existing) {
+            val response = client.post("$baseUrl/api/v1/devices") {
+                authHeaders(key)
+                contentType(ContentType.Application.Json)
+                setBody(updated)
+            }
+            if (!response.status.isSuccess()) throw SynapseApiException("Could not save device settings.")
+        }
+        for (folder in systemConfig().folders) {
+            val shouldShare = folder.id in sharedFolderIds
+            val wasShared = folder.devices.any { it.deviceID.normalizeDeviceId() == id }
+            if (wasShared == shouldShare) continue
+            val url = "$baseUrl/api/v1/folders/${folder.id.encodeURLPathPart()}/devices/${existing.deviceId.encodeURLPathPart()}"
+            val response = if (shouldShare) client.post(url) { authHeaders(key) }
+                else client.delete(url) { authHeaders(key) }
+            if (!response.status.isSuccess()) throw SynapseApiException("Could not update sharing for ${folder.label}.")
+        }
+        preferencesHelper.setDeviceRemoved(id, false)
     }
     
     override suspend fun dbStatus(folderId: String): FolderDbStatus {
@@ -492,48 +598,54 @@ internal class SynapseApiClientImpl(
 
     override suspend fun deleteDevice(deviceId: String) {
         val key = getOrResolveApiKey()
-        val response = client.delete("$baseUrl/rest/config/devices/$deviceId") {
+        val response = client.delete("$baseUrl/rest/config/devices/${deviceId.encodeURLPathPart()}") {
             authHeaders(key)
         }
-        if (!response.status.isSuccess()) {
+        val deleted = when (response.status) {
+            HttpStatusCode.NotFound, HttpStatusCode.MethodNotAllowed -> coreClient.deleteDevice(deviceId)
+            else -> response.status.isSuccess()
+        }
+        if (!deleted) {
             throw SynapseApiException("Failed to delete device: HTTP ${response.status.value}")
         }
+        // LAN discovery can immediately announce a device that was just removed. Keep the
+        // announcement available to the manual Add flow without surfacing another prompt.
+        preferencesHelper.setDeviceRemoved(deviceId.normalizeDeviceId(), true)
     }
 
     override suspend fun getPendingDevices(): Map<String, PendingDevice> {
         val key = getOrResolveApiKey()
-        return try {
-            val corePending = coreClient.getPendingDevices()
-            if (corePending.isNotEmpty()) {
-                corePending.associate { d ->
-                    d.deviceId to PendingDevice(
-                        name = d.name,
-                        address = d.address,
-                        time = d.receivedAt.toString()
-                    )
-                }
-            } else {
-                client.get("$baseUrl/rest/cluster/pending/devices") {
-                    authHeaders(key)
-                }.body()
+        val pending = try {
+            coreClient.getPendingDevices().associate { d ->
+                d.deviceId to PendingDevice(
+                    name = d.name,
+                    address = d.address,
+                    time = d.receivedAt.toString()
+                )
             }
         } catch (_: Exception) {
             try {
                 client.get("$baseUrl/rest/cluster/pending/devices") {
                     authHeaders(key)
-                }.body()
+                }.body<Map<String, PendingDevice>>()
             } catch (_: Exception) {
                 emptyMap()
             }
         }
+        return pending.filterKeys { !preferencesHelper.isDeviceRemoved(it.normalizeDeviceId()) }
     }
 
     override suspend fun dismissPendingDevice(deviceId: String): HttpResponse {
         val key = getOrResolveApiKey()
-        return client.delete("$baseUrl/rest/cluster/pending/devices") {
+        val legacy = client.delete("$baseUrl/rest/cluster/pending/devices") {
             authHeaders(key)
             parameter("device", deviceId)
         }
+        val response = if (legacy.status == HttpStatusCode.MethodNotAllowed || legacy.status == HttpStatusCode.NotFound) {
+            client.post("$baseUrl/api/v1/cluster/pending/devices/${deviceId.encodeURLPathPart()}/reject") { authHeaders(key) }
+        } else legacy
+        if (!response.status.isSuccess()) throw SynapseApiException("Could not dismiss the pairing request.")
+        return response
     }
 
     override suspend fun acceptPendingDevice(deviceId: String): Boolean {
