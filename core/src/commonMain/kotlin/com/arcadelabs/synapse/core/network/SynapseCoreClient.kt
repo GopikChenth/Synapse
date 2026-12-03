@@ -8,6 +8,7 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.http.encodeURLPathPart
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
@@ -45,7 +46,7 @@ interface SynapseCoreClient {
      * Accepts a pending folder invitation. The engine requires a JSON body with "local_path"
      * (where the folder will be stored); without a path the request fails and this returns false.
      */
-    suspend fun acceptPendingFolder(folderId: String, localPath: String? = null): Boolean
+    suspend fun acceptPendingFolder(folderId: String, deviceId: String, localPath: String): Boolean
     suspend fun rejectPendingFolder(folderId: String): Boolean
     suspend fun getConnections(): Map<String, CorePeerConnectionMetrics>
     suspend fun getConflicts(): List<CoreQuarantineConflict>
@@ -114,7 +115,7 @@ class SynapseCoreClientImpl(
     }
 
     override suspend fun deleteFolder(folderId: String): Boolean {
-        val resp = httpClient.delete("${baseUrl()}/api/v1/folders/$folderId") {
+        val resp = httpClient.delete("${baseUrl()}/api/v1/folders/${folderId.encodeURLPathPart()}") {
             tokenProvider()?.let { header("Authorization", "Bearer $it") }
         }
         return resp.status.isSuccess()
@@ -203,14 +204,17 @@ class SynapseCoreClientImpl(
         }.body()
     }
 
-    override suspend fun acceptPendingFolder(folderId: String, localPath: String?): Boolean {
-        val path = localPath?.trim().orEmpty()
+    override suspend fun acceptPendingFolder(folderId: String, deviceId: String, localPath: String): Boolean {
+        val path = localPath.trim()
         if (path.isEmpty()) return false // engine rejects accept without local_path (400)
         return try {
-            val resp = httpClient.post("${baseUrl()}/api/v1/cluster/pending/folders/$folderId/accept") {
+            val resp = httpClient.post("${baseUrl()}/api/v1/cluster/pending/folders/${folderId.encodeURLPathPart()}/accept") {
                 contentType(ContentType.Application.Json)
                 tokenProvider()?.let { header("Authorization", "Bearer $it") }
-                setBody(buildJsonObject { put("local_path", path) }.toString())
+                setBody(buildJsonObject {
+                    put("device_id", deviceId)
+                    put("local_path", path)
+                }.toString())
             }
             resp.status.isSuccess()
         } catch (_: Exception) {
@@ -219,7 +223,7 @@ class SynapseCoreClientImpl(
     }
 
     override suspend fun rejectPendingFolder(folderId: String): Boolean {
-        val resp = httpClient.post("${baseUrl()}/api/v1/cluster/pending/folders/$folderId/reject") {
+        val resp = httpClient.post("${baseUrl()}/api/v1/cluster/pending/folders/${folderId.encodeURLPathPart()}/reject") {
             tokenProvider()?.let { header("Authorization", "Bearer $it") }
         }
         return resp.status.isSuccess()

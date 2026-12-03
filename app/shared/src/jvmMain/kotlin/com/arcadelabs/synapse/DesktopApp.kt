@@ -458,11 +458,9 @@ fun DesktopApp(
                     folderLabel = folderDetails.label,
                     folderId = folderId,
                     offeredByDeviceId = offeringDeviceId,
-                    onConfigure = {
-                        prefilledFolderId = folderId
-                        prefilledFolderLabel = folderDetails.label
-                        prefilledFolderSharedDevices = listOf(offeringDeviceId)
-                        isCreateFolderDialogOpen = true
+                    selectDirectory = selectDirectory,
+                    onAccept = { path ->
+                        deviceViewModel.acceptPendingFolderDirect(folderId, offeringDeviceId, path)
                     },
                     onDismiss = {
                         deviceViewModel.dismissPendingFolder(

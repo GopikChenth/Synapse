@@ -236,6 +236,11 @@ private fun ConflictItemCard(
             }
 
             Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "Keep both leaves this device’s file in place and saves the other version in Quarantine.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             // Actions wrap onto more lines on narrow windows.
             FlowRow(
@@ -306,16 +311,19 @@ private fun DiffViewer(diffResponse: CoreDiffResponse) {
                 .padding(12.dp)
         ) {
             Text(
-                text = "3-Way Merge Inspection: ${diffResponse.relativePath}",
+                text = diffResponse.relativePath,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
             )
             Spacer(modifier = Modifier.height(8.dp))
 
+            if (!diffResponse.baseAvailable && diffResponse.isText) {
+                Text("Common ancestor unavailable", style = MaterialTheme.typography.bodySmall)
+            }
             if (diffResponse.hunks.isEmpty()) {
                 Text(
-                    text = "No granular hunks available. File may be binary or single-block payload.",
+                    text = if (diffResponse.isText) "No changes to display." else "Binary file. Both versions are available for resolution.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

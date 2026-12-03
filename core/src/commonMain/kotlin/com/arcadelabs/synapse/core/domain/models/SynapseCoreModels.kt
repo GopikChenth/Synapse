@@ -133,7 +133,9 @@ data class CoreDiffResponse(
     @SerialName("base") val base: String,
     @SerialName("local") val local: String,
     @SerialName("remote") val remote: String,
-    @SerialName("hunks") val hunks: List<CoreDiffHunk> = emptyList()
+    @SerialName("hunks") val hunks: List<CoreDiffHunk> = emptyList(),
+    @SerialName("base_available") val baseAvailable: Boolean = true,
+    @SerialName("is_text") val isText: Boolean = true
 )
 
 @Serializable

@@ -34,8 +34,8 @@ android {
         applicationId = "com.arcadelabs.synapse"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 14
-        versionName = "1.0.14"
+        versionCode = 16
+        versionName = "1.0.16"
         ndk {
             abiFilters.addAll(listOf("arm64-v8a", "armeabi-v7a", "x86_64"))
         }

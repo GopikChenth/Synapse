@@ -55,6 +55,11 @@ interface SynapseApiClient {
      * Updates the Synapse configuration with the fields modeled in [EngineConfig].
      * Preserves unmodeled fields from the current server configuration.
      */
+    suspend fun saveFolder(folder: Folder) {
+        val config = systemConfig()
+        updateSystemConfig(config.copy(folders = config.folders.filterNot { it.id == folder.id } + folder))
+    }
+
     suspend fun updateSystemConfig(config: EngineConfig)
 
     suspend fun saveDevice(device: Device, sharedFolderIds: List<String>): DeviceSaveResult {
@@ -200,7 +205,7 @@ interface SynapseApiClient {
     /**
      * Directly accepts a pending folder share request into the cluster.
      */
-    suspend fun acceptPendingFolder(folderId: String, localPath: String? = null): Boolean
+    suspend fun acceptPendingFolder(folderId: String, deviceId: String, localPath: String): Boolean
 
     /**
      * Retrieves the list of files in virtual quarantine / conflict state.
@@ -364,6 +369,34 @@ internal class SynapseApiClientImpl(
         }
         if (!response.status.isSuccess()) {
             throw SynapseApiException("Failed to update configuration: HTTP ${response.status.value}")
+        }
+    }
+
+    override suspend fun saveFolder(folder: Folder) {
+        if (!systemVersion().isSynapseCore()) {
+            super.saveFolder(folder)
+            return
+        }
+        val key = getOrResolveApiKey()
+        val peers = coreClient.getDevices().associateBy { it.deviceId.normalizeDeviceId() }
+        val shared = folder.devices.mapNotNull { peers[it.deviceID.normalizeDeviceId()]?.deviceId }
+        val response = client.post("$baseUrl/api/v1/folders") {
+            authHeaders(key)
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject {
+                put("folder_id", folder.id)
+                put("local_path", folder.path)
+                put("sync_mode", folder.type)
+                put("is_paused", folder.paused)
+                put("versioning_type", folder.versioning.type.ifBlank { "none" })
+                folder.versioning.params["cleanoutDays"]?.toIntOrNull()?.let {
+                    put("versioning_keep_days", it)
+                }
+                put("shared_devices", JsonArray(shared.map(::JsonPrimitive)))
+            })
+        }
+        if (!response.status.isSuccess()) {
+            throw SynapseApiException(response.bodyAsText().ifBlank { "Could not save the folder." })
         }
     }
 
@@ -615,11 +648,15 @@ internal class SynapseApiClientImpl(
 
     override suspend fun deleteFolder(folderId: String) {
         val key = getOrResolveApiKey()
-        val response = client.delete("$baseUrl/rest/config/folders/$folderId") {
+        val response = client.delete("$baseUrl/rest/config/folders/${folderId.encodeURLPathPart()}") {
             authHeaders(key)
         }
-        if (!response.status.isSuccess()) {
-            throw SynapseApiException("Failed to delete folder: HTTP ${response.status.value}")
+        val removed = when (response.status) {
+            HttpStatusCode.NotFound, HttpStatusCode.MethodNotAllowed -> coreClient.deleteFolder(folderId)
+            else -> response.status.isSuccess()
+        }
+        if (!removed) {
+            throw SynapseApiException("Failed to remove folder: HTTP ${response.status.value}")
         }
     }
 
@@ -691,8 +728,14 @@ internal class SynapseApiClientImpl(
         return coreClient.acceptPendingDevice(deviceId)
     }
 
-    override suspend fun acceptPendingFolder(folderId: String, localPath: String?): Boolean {
-        return coreClient.acceptPendingFolder(folderId, localPath)
+    override suspend fun acceptPendingFolder(folderId: String, deviceId: String, localPath: String): Boolean {
+        if (systemVersion().isSynapseCore()) {
+            return coreClient.acceptPendingFolder(folderId, deviceId, localPath)
+        }
+        val previous = systemConfig().folders.firstOrNull { it.id == folderId }
+        val folder = previous ?: Folder(id = folderId, path = localPath)
+        saveFolder(folder.copy(devices = (folder.devices + FolderDeviceReference(deviceId)).distinctBy { it.deviceID }))
+        return true
     }
 
     override suspend fun getConflicts(): List<CoreQuarantineConflict> = coreClient.getConflicts()
@@ -710,15 +753,10 @@ internal class SynapseApiClientImpl(
         return try {
             val corePending = coreClient.getPendingFolders()
             if (corePending.isNotEmpty()) {
-                corePending.associate { f ->
-                    f.folderId to PendingFolderOffer(
-                        offeredBy = mapOf(
-                            f.deviceId to PendingFolder(
-                                label = f.folderLabel,
-                                time = f.offeredAt.toString()
-                            )
-                        )
-                    )
+                corePending.groupBy { it.folderId }.mapValues { (_, offers) ->
+                    PendingFolderOffer(offeredBy = offers.associate { offer ->
+                        offer.deviceId to PendingFolder(label = offer.folderLabel, time = offer.offeredAt.toString())
+                    })
                 }
             } else {
                 client.get("$baseUrl/rest/cluster/pending/folders") {
@@ -743,6 +781,15 @@ internal class SynapseApiClientImpl(
         time: String
     ): HttpResponse {
         val key = getOrResolveApiKey()
+        if (systemVersion().isSynapseCore()) {
+            val response = client.post("$baseUrl/api/v1/cluster/pending/folders/${folderId.encodeURLPathPart()}/reject") {
+                authHeaders(key)
+                contentType(ContentType.Application.Json)
+                setBody(buildJsonObject { put("device_id", deviceId) })
+            }
+            if (!response.status.isSuccess()) throw SynapseApiException("Could not dismiss the folder offer.")
+            return response
+        }
         return client.delete("$baseUrl/rest/cluster/pending/folders") {
             authHeaders(key)
             parameter("folder", folderId)

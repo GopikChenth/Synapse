@@ -6,13 +6,23 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
@@ -84,11 +94,30 @@ fun FolderOfferDialog(
     folderLabel: String,
     folderId: String,
     offeredByDeviceId: String,
-    onConfigure: () -> Unit,
-    onDismiss: () -> Unit
+    selectDirectory: ((onPathSelected: (String) -> Unit) -> Unit)?,
+    onAccept: suspend (String) -> Unit,
+    onDismiss: suspend () -> Unit
 ) {
-    // No direct "Accept": the engine needs a local path to accept an offer,
-    // so "Configure" opens the create-folder form where the user picks one.
+    var path by remember(folderId, offeredByDeviceId) { mutableStateOf("") }
+    var busy by remember(folderId, offeredByDeviceId) { mutableStateOf(false) }
+    var error by remember(folderId, offeredByDeviceId) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    fun submit(action: suspend () -> Unit) {
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                action()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                error = failure.message ?: "Could not update the folder invitation."
+            } finally {
+                busy = false
+            }
+        }
+    }
     AlertDialog(
         onDismissRequest = { /* stays open until the user chooses */ },
         icon = { Icon(SynapseIcons.Folder, contentDescription = null) },
@@ -108,10 +137,33 @@ fun FolderOfferDialog(
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace
                 )
+                OutlinedTextField(
+                    value = path,
+                    onValueChange = { path = it },
+                    singleLine = true,
+                    enabled = !busy,
+                    label = { Text("Save to folder") },
+                    modifier = Modifier.fillMaxWidth(),
+                    trailingIcon = if (selectDirectory != null) {
+                        {
+                            IconButton(onClick = { selectDirectory { path = it } }) {
+                                Icon(SynapseIcons.Folder, contentDescription = "Browse")
+                            }
+                        }
+                    } else null
+                )
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
-        confirmButton = { TextButton(onClick = onConfigure) { Text("Configure") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Dismiss") } }
+        confirmButton = {
+            TextButton(
+                enabled = !busy && path.isNotBlank(),
+                onClick = { submit { onAccept(path.trim()) } }
+            ) { Text("Accept") }
+        },
+        dismissButton = {
+            TextButton(enabled = !busy, onClick = { submit(onDismiss) }) { Text("Dismiss") }
+        }
     )
 }
 

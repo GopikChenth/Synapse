@@ -306,7 +306,7 @@ class MockSynapseApiClient(
         return true
     }
 
-    override suspend fun acceptPendingFolder(folderId: String, localPath: String?): Boolean {
+    override suspend fun acceptPendingFolder(folderId: String, deviceId: String, localPath: String): Boolean {
         pendingFoldersMap.remove(folderId)
         return true
     }

@@ -209,21 +209,7 @@ class FolderViewModel(
 
         viewModelScope.launch {
             try {
-                // Create through the engine's folder route so it is indexed and watched right
-                // away (a config upsert alone only stores it until the engine restarts).
-                // Best effort: the legacy engine has no such route and uses the config below.
-                apiClient.registerFolder(id, path)
-
-                // Then apply type, versioning, pause state and shares through the config as before.
-                val currentConfig = apiClient.systemConfig()
-                val updatedConfig = currentConfig.copy(
-                    folders = currentConfig.folders.filter { it.id != newFolder.id } + newFolder
-                )
-                apiClient.updateSystemConfig(updatedConfig)
-                if (paused) {
-                    // The config only stores the flag; this also stops the watcher.
-                    apiClient.setFolderPaused(id, true)
-                }
+                apiClient.saveFolder(newFolder)
 
                 val confirmed = apiClient.systemConfig()
                 removeOperation(newFolder.id)
@@ -339,17 +325,9 @@ class FolderViewModel(
         viewModelScope.launch {
             try {
                 val currentConfig = apiClient.systemConfig()
-                val wasPaused = currentConfig.folders.firstOrNull { it.id == id }?.paused
-                val updatedFolders = currentConfig.folders.map {
-                    if (it.id == id) applyEdits(it) else it
-                }
-                val updatedConfig = currentConfig.copy(folders = updatedFolders)
-                apiClient.updateSystemConfig(updatedConfig)
-                if (wasPaused != null && wasPaused != paused) {
-                    // The config upsert only writes the flag; this pauses/resumes the engine
-                    // (stops or starts the watcher), same call as the folder menu's Pause/Resume.
-                    apiClient.setFolderPaused(id, paused)
-                }
+                val current = currentConfig.folders.firstOrNull { it.id == id }
+                    ?: throw SynapseApiException("Folder no longer exists.")
+                apiClient.saveFolder(applyEdits(current))
 
                 val confirmed = apiClient.systemConfig()
                 fetchMyIdAndConnections()

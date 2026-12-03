@@ -90,7 +90,11 @@ class QuarantineViewModel(
                 val success = apiClient.resolveConflict(conflictId, req)
                 if (success) {
                     _uiState.value = _uiState.value.copy(
-                        successMessage = "Resolved conflict with action $action",
+                        successMessage = if (action == CoreResolveAction.KEEP_BOTH) {
+                            "Kept the other version in Quarantine"
+                        } else {
+                            "Conflict resolved"
+                        },
                         selectedConflictId = null,
                         selectedDiff = null
                     )

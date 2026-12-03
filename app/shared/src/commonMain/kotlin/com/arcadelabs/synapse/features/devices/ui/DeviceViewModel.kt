@@ -360,36 +360,16 @@ class DeviceViewModel(
         }
     }
 
-    fun acceptPendingFolderDirect(folderId: String, localPath: String? = null) {
-        val currentPending = _pendingFolders.value
-        _pendingFolders.value = currentPending.filterKeys { it != folderId }
-        viewModelScope.launch {
-            try {
-                val accepted = apiClient.acceptPendingFolder(folderId, localPath)
-                updateDeviceStates() // also restores the invitation in the list if it was not accepted
-                if (!accepted) {
-                    commitState(resource = AsyncResource.Error(
-                        if (localPath.isNullOrBlank()) "Choose a folder path to accept this folder"
-                        else "Failed to accept pending folder"
-                    ))
-                }
-            } catch (e: Exception) {
-                val errMsg = mapExceptionToUserMessage(e, "Failed to accept pending folder")
-                commitState(resource = AsyncResource.Error(errMsg, e))
-            }
+    suspend fun acceptPendingFolderDirect(folderId: String, deviceId: String, localPath: String) {
+        if (!apiClient.acceptPendingFolder(folderId, deviceId, localPath)) {
+            throw SynapseApiException("Could not accept the folder. Check the local path and try again.")
         }
+        updateDeviceStates()
     }
 
-    fun dismissPendingFolder(folderId: String, deviceId: String, label: String, time: String) {
-        viewModelScope.launch {
-            try {
-                apiClient.dismissPendingFolder(folderId, deviceId, label, time)
-                updateDeviceStates()
-            } catch (e: Exception) {
-                val errMsg = mapExceptionToUserMessage(e, "Failed to dismiss pending folder")
-                commitState(resource = AsyncResource.Error(errMsg, e))
-            }
-        }
+    suspend fun dismissPendingFolder(folderId: String, deviceId: String, label: String, time: String) {
+        apiClient.dismissPendingFolder(folderId, deviceId, label, time)
+        updateDeviceStates()
     }
 
     fun deleteDevice(deviceId: String) {
