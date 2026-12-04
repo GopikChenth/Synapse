@@ -37,7 +37,6 @@ import com.arcadelabs.synapse.features.folders.ui.CreateFolderDialog
 import com.arcadelabs.synapse.features.folders.ui.EditFolderDialog
 import com.arcadelabs.synapse.features.folders.ui.FoldersScreen
 import com.arcadelabs.synapse.features.status.ui.StatusScreen
-import com.arcadelabs.synapse.features.status.ui.RunBehavior
 import com.arcadelabs.synapse.features.recent.ui.RecentChangesScreen
 import com.arcadelabs.synapse.features.settings.ui.SettingsScreen
 import com.arcadelabs.synapse.features.dashboard.ui.MobileDashboardScreen
@@ -57,7 +56,7 @@ enum class Screen(val title: String) {
     DASHBOARD("Dashboard"),
     FOLDERS("Folders"),
     DEVICES("Devices"),
-    STATUS("Status")
+    STATUS("Start")
 }
 
 @Composable
@@ -105,7 +104,8 @@ fun App(
     scanQrCode: ((onQrScanned: (String) -> Unit) -> Unit)? = null,
     openUrl: ((String) -> Unit)? = null,
     exitApp: (() -> Unit)? = null,
-    onRunBehaviorChanged: ((RunBehavior) -> Unit)? = null,
+    isEngineRunning: Boolean = false,
+    onEngineRunningChanged: ((Boolean) -> Unit)? = null,
     deviceModelName: String = "",
     // True only on platforms whose boot hook honours the "Start on boot" setting (Android).
     supportsStartOnBoot: Boolean = false,
@@ -389,7 +389,7 @@ fun App(
                                     Screen.DASHBOARD -> if (selected) SynapseIcons.HomeFilled else SynapseIcons.Home
                                     Screen.FOLDERS -> if (selected) SynapseIcons.FolderFilled else SynapseIcons.Folder
                                     Screen.DEVICES -> if (selected) SynapseIcons.DevicesFilled else SynapseIcons.Devices
-                                    Screen.STATUS -> if (selected) SynapseIcons.InfoFilled else SynapseIcons.Info
+                                    Screen.STATUS -> SynapseIcons.PlayArrow
                                 }
                                 NavigationBarItem(
                                     selected = selected,
@@ -488,7 +488,7 @@ fun App(
                                     isEditDeviceDialogOpen = true
                                 }
                             )
-                            Screen.STATUS -> StatusScreen(onRunBehaviorChanged = onRunBehaviorChanged)
+                            Screen.STATUS -> StatusScreen(isEngineRunning, onEngineRunningChanged)
                         }
                     }
                 }

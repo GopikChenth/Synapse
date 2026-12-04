@@ -107,11 +107,14 @@ class SynapseSyncService : Service() {
         _serviceState.value = ServiceLifecycleState.Starting
         updateNotification("Synapse is running")
 
-        runnable = EngineRunnable(this, EngineRunnable.CommandType.SERVE).apply {
-            start { exitCode ->
+        val engine = EngineRunnable(this, EngineRunnable.CommandType.SERVE)
+        runnable = engine
+        engine.start { exitCode ->
+            serviceScope.launch(Dispatchers.Main.immediate) {
+                if (runnable !== engine) return@launch
                 Log.i(TAG, "Runnable exited with code $exitCode")
-                runnable?.stop()
                 runnable = null
+                engine.stop()
                 stopWidgetPolling()
                 stopDynamicIsland()
                 if (exitCode == 3) {

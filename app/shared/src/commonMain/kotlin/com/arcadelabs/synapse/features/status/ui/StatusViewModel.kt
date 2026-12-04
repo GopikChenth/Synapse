@@ -7,18 +7,11 @@ import com.arcadelabs.synapse.core.domain.models.*
 import com.arcadelabs.synapse.core.domain.state.BackendEngineType
 import com.arcadelabs.synapse.core.domain.state.EngineConnectionState
 import com.arcadelabs.synapse.core.network.*
-import com.arcadelabs.synapse.core.prefs.PreferencesHelper
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-
-enum class RunBehavior {
-    FOLLOW,
-    FORCE_START,
-    FORCE_STOP
-}
 
 data class StatusUiState(
     val isRunning: Boolean = false,
@@ -31,15 +24,11 @@ data class StatusUiState(
 )
 
 class StatusViewModel(
-    private val apiClient: SynapseApiClient,
-    private val preferencesHelper: PreferencesHelper
+    private val apiClient: SynapseApiClient
 ) : ViewModel() {
 
     private val _statusState = MutableStateFlow(StatusUiState())
     val statusState: StateFlow<StatusUiState> = _statusState
-
-    private val _runBehavior = MutableStateFlow(RunBehavior.FOLLOW)
-    val runBehavior: StateFlow<RunBehavior> = _runBehavior
 
     private val _logs = MutableStateFlow<List<LogEntry>>(emptyList())
     val logs: StateFlow<List<LogEntry>> = _logs
@@ -55,13 +44,6 @@ class StatusViewModel(
     private val failureThreshold = 3
 
     init {
-        val saved = try {
-            RunBehavior.valueOf(preferencesHelper.runBehavior)
-        } catch (_: Exception) {
-            RunBehavior.FOLLOW
-        }
-        _runBehavior.value = saved
-
         loadInitial()
         startPolling()
     }
@@ -233,16 +215,6 @@ class StatusViewModel(
                     }
                 }
             }
-        }
-    }
-
-    fun setRunBehavior(behavior: RunBehavior, onPlatformChange: ((RunBehavior) -> Unit)? = null) {
-        _runBehavior.value = behavior
-        preferencesHelper.runBehavior = behavior.name
-        onPlatformChange?.invoke(behavior)
-        
-        if (behavior == RunBehavior.FORCE_STOP) {
-            shutdownDaemon()
         }
     }
 }

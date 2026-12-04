@@ -34,8 +34,6 @@ import com.arcadelabs.synapse.features.devices.ui.DeviceViewModel
 import com.arcadelabs.synapse.features.folders.ui.DesktopFoldersScreen
 import com.arcadelabs.synapse.features.folders.ui.DesktopCreateFolderDialog
 import com.arcadelabs.synapse.features.folders.ui.DesktopEditFolderDialog
-import com.arcadelabs.synapse.features.status.ui.DesktopStatusScreen
-import com.arcadelabs.synapse.features.status.ui.RunBehavior
 import com.arcadelabs.synapse.features.recent.ui.RecentChangesScreen
 import org.koin.compose.viewmodel.koinViewModel
 import com.arcadelabs.synapse.features.settings.ui.DesktopSettingsScreen
@@ -99,7 +97,6 @@ fun DesktopApp(
     scanQrCode: ((onQrScanned: (String) -> Unit) -> Unit)? = null,
     openUrl: ((String) -> Unit)? = null,
     exitApp: (() -> Unit)? = null,
-    onRunBehaviorChanged: ((RunBehavior) -> Unit)? = null,
     apiClient: SynapseApiClient = koinInject(),
     deviceViewModel: DeviceViewModel = koinViewModel()
 ) {

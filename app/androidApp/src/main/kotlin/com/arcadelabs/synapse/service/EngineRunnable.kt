@@ -7,6 +7,7 @@ import java.io.BufferedReader
 import java.io.File
 import java.io.IOException
 import java.io.InputStreamReader
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 class EngineRunnable(
@@ -19,6 +20,7 @@ class EngineRunnable(
         DEVICE_ID
     }
 
+    private val stopped = AtomicBoolean(false)
     private val processRef = AtomicReference<Process?>()
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
@@ -69,6 +71,10 @@ class EngineRunnable(
                 Log.i(TAG, "Launching Synapse daemon...")
                 val process = pb.start()
                 processRef.set(process)
+                if (stopped.get()) {
+                    stopProcess()
+                    return@launch
+                }
 
                 // Read output streams asynchronously using Coroutines
                 launch {
@@ -108,16 +114,18 @@ class EngineRunnable(
     }
 
     fun stop() {
-        val process = processRef.get()
-        if (process != null) {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                process.destroyForcibly()
-            } else {
-                process.destroy()
-            }
-            processRef.set(null)
-        }
+        stopped.set(true)
+        stopProcess()
         scope.cancel()
+    }
+
+    private fun stopProcess() {
+        val process = processRef.getAndSet(null) ?: return
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            process.destroyForcibly()
+        } else {
+            process.destroy()
+        }
     }
 
     companion object {

@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,7 +31,7 @@ import android.graphics.drawable.LayerDrawable
 import android.view.Gravity
 import android.graphics.Color as AndroidColor
 import com.arcadelabs.synapse.service.SynapseSyncService
-import com.arcadelabs.synapse.features.status.ui.RunBehavior
+import com.arcadelabs.synapse.service.ServiceLifecycleState
 import com.arcadelabs.synapse.core.prefs.PreferencesHelper
 import org.koin.android.ext.android.inject
 
@@ -78,6 +79,7 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
+            val engineState by SynapseSyncService.serviceState.collectAsState()
             App(
                 supportsStartOnBoot = true,
                 dynamicColorScheme = dynamicColorScheme,
@@ -167,17 +169,18 @@ class MainActivity : ComponentActivity() {
                 exitApp = {
                     finishAffinity()
                 },
-                onRunBehaviorChanged = { behavior ->
-                    val prefs = getSharedPreferences("${packageName}_preferences", Context.MODE_PRIVATE)
-                    prefs.edit().putString("run_behavior", behavior.name).apply()
-                    
-                    if (behavior == RunBehavior.FORCE_STOP) {
-                        val serviceIntent = Intent(this, SynapseSyncService::class.java).apply {
-                            action = SynapseSyncService.ACTION_STOP
-                        }
-                        startService(serviceIntent)
+                isEngineRunning = when (engineState) {
+                    ServiceLifecycleState.Starting, is ServiceLifecycleState.Running,
+                    ServiceLifecycleState.WaitingForConditions -> true
+                    else -> false
+                },
+                onEngineRunningChanged = { start ->
+                    if (start) {
+                        checkAndRequestPermissions()
                     } else {
-                        startSynapseSyncService()
+                        getSharedPreferences("${packageName}_preferences", Context.MODE_PRIVATE)
+                            .edit().putString("run_behavior", "FORCE_STOP").apply()
+                        stopService(Intent(this, SynapseSyncService::class.java))
                     }
                 },
                 deviceModelName = run {
@@ -199,8 +202,6 @@ class MainActivity : ComponentActivity() {
         if (prefs.getBoolean("enable_dynamic_island", false) && !Settings.canDrawOverlays(this)) {
             requestOverlayPermission()
         }
-
-        checkAndRequestPermissions()
     }
 
     override fun onResume() {
@@ -290,6 +291,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startSynapseSyncService() {
+        getSharedPreferences("${packageName}_preferences", Context.MODE_PRIVATE)
+            .edit().putString("run_behavior", "FORCE_START").apply()
         val serviceIntent = Intent(this, SynapseSyncService::class.java).apply {
             action = SynapseSyncService.ACTION_START
         }
