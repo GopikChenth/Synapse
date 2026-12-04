@@ -41,7 +41,7 @@ fun SyncConflictsCard(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Failed / Conflict Files",
+                text = "Quarantine",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -55,7 +55,7 @@ fun SyncConflictsCard(
             Spacer(modifier = Modifier.height(4.dp))
             
             Text(
-                text = if (conflictCount > 0) "Requires attention" else "All files healthy",
+                text = "Conflicts and deleted files",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

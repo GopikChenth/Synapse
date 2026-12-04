@@ -819,8 +819,8 @@ fun ThisDeviceSection(
                                 .clickable { onOpenQuarantineClick() }
                         ) {
                             ThisDeviceStatRow(
-                                "Sync Conflicts",
-                                if (animatedConflicts.toInt() > 0) "${animatedConflicts.toInt()} (Review)" else "0"
+                                "Quarantine",
+                                if (animatedConflicts.toInt() > 0) "${animatedConflicts.toInt()} (Review)" else "Open"
                             )
                         }
                         ThisDeviceStatRow("Uptime", formatUptime(animatedUptime.toLong()))

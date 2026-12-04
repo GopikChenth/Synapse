@@ -2,6 +2,7 @@ package com.arcadelabs.synapse.features.quarantine
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.arcadelabs.synapse.core.domain.models.CoreDeletionRecovery
 import com.arcadelabs.synapse.core.domain.models.CoreDiffResponse
 import com.arcadelabs.synapse.core.domain.models.CoreQuarantineConflict
 import com.arcadelabs.synapse.core.domain.models.CoreResolveAction
@@ -14,6 +15,7 @@ import kotlinx.coroutines.launch
 
 data class QuarantineUiState(
     val conflicts: List<CoreQuarantineConflict> = emptyList(),
+    val recoveries: List<CoreDeletionRecovery> = emptyList(),
     val selectedConflictId: String? = null,
     val selectedDiff: CoreDiffResponse? = null,
     val isLoading: Boolean = false,
@@ -29,10 +31,6 @@ class QuarantineViewModel(
     private val _uiState = MutableStateFlow(QuarantineUiState())
     val uiState: StateFlow<QuarantineUiState> = _uiState.asStateFlow()
 
-    init {
-        loadConflicts()
-    }
-
     fun loadConflicts() {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, error = null)
@@ -40,12 +38,29 @@ class QuarantineViewModel(
                 val list = apiClient.getConflicts()
                 _uiState.value = _uiState.value.copy(
                     conflicts = list,
+                    recoveries = apiClient.getDeletionRecoveries(),
                     isLoading = false
                 )
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
                     error = e.message ?: "Failed to load conflicts"
+                )
+            }
+        }
+    }
+
+    fun undoDeletion(id: String) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoading = true, error = null, successMessage = null)
+            try {
+                apiClient.undoDeletion(id)
+                _uiState.value = _uiState.value.copy(successMessage = "File restored")
+                loadConflicts()
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    error = e.message ?: "Failed to restore file"
                 )
             }
         }

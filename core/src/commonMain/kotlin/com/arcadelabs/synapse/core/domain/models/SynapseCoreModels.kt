@@ -105,7 +105,16 @@ data class CoreQuarantineConflict(
     @SerialName("detected_at") val detectedAt: Long,
     @SerialName("available_actions") val availableActions: List<String> = emptyList(),
     @SerialName("is_terminal") val isTerminal: Boolean = false,
-    @SerialName("state_description") val stateDescription: String = ""
+    @SerialName("state_description") val stateDescription: String = "",
+    @SerialName("local_deleted") val localDeleted: Boolean = false,
+    @SerialName("remote_deleted") val remoteDeleted: Boolean = false
+)
+
+@Serializable
+data class CoreDeletionRecovery(
+    val id: String,
+    @SerialName("folder_id") val folderId: String,
+    @SerialName("relative_path") val relativePath: String
 )
 
 @Serializable

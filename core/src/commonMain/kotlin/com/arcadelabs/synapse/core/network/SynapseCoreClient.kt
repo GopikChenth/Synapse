@@ -8,8 +8,10 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.encodeURLPathPart
 import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import kotlinx.serialization.json.buildJsonObject
@@ -49,6 +51,8 @@ interface SynapseCoreClient {
     suspend fun acceptPendingFolder(folderId: String, deviceId: String, localPath: String): Boolean
     suspend fun rejectPendingFolder(folderId: String): Boolean
     suspend fun getConnections(): Map<String, CorePeerConnectionMetrics>
+    suspend fun getDeletionRecoveries(): List<CoreDeletionRecovery>
+    suspend fun undoDeletion(id: String)
     suspend fun getConflicts(): List<CoreQuarantineConflict>
     suspend fun getConflictDiff(conflictId: String): CoreDiffResponse
     suspend fun resolveConflict(conflictId: String, request: CoreResolveRequest): Boolean
@@ -233,6 +237,21 @@ class SynapseCoreClientImpl(
         return httpClient.get("${baseUrl()}/api/v1/connections") {
             tokenProvider()?.let { header("Authorization", "Bearer $it") }
         }.body()
+    }
+
+    override suspend fun getDeletionRecoveries(): List<CoreDeletionRecovery> {
+        val response = httpClient.get("${baseUrl()}/api/v1/recoveries") {
+            tokenProvider()?.let { header("Authorization", "Bearer $it") }
+        }
+        if (response.status == HttpStatusCode.NotFound) return emptyList()
+        return response.body()
+    }
+
+    override suspend fun undoDeletion(id: String) {
+        val response = httpClient.post("${baseUrl()}/api/v1/recoveries/${id.encodeURLPathPart()}/undo") {
+            tokenProvider()?.let { header("Authorization", "Bearer $it") }
+        }
+        check(response.status.isSuccess()) { response.bodyAsText() }
     }
 
     override suspend fun getConflicts(): List<CoreQuarantineConflict> {

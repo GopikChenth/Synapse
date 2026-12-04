@@ -37,6 +37,7 @@ fun QuarantineDialog(
     viewModel: QuarantineViewModel = koinViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    LaunchedEffect(viewModel) { viewModel.loadConflicts() }
 
     Dialog(onDismissRequest = onDismissRequest) {
         Surface(
@@ -61,7 +62,7 @@ fun QuarantineDialog(
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = "Conflicts",
+                                text = "Quarantine",
                                 style = MaterialTheme.typography.headlineSmall,
                             )
                             if (uiState.conflicts.isNotEmpty()) {
@@ -74,7 +75,7 @@ fun QuarantineDialog(
                             }
                         }
                         Text(
-                            text = "Edits made on two devices at once are held here until you choose which to keep.",
+                            text = "Resolve sync conflicts or restore deleted files.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -82,7 +83,7 @@ fun QuarantineDialog(
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         IconButton(onClick = { viewModel.loadConflicts() }) {
-                            Icon(SynapseIcons.Refresh, contentDescription = "Refresh conflicts")
+                            Icon(SynapseIcons.Refresh, contentDescription = "Refresh Quarantine")
                         }
                         IconButton(onClick = onDismissRequest) {
                             Icon(SynapseIcons.Close, contentDescription = "Close")
@@ -124,11 +125,11 @@ fun QuarantineDialog(
                 }
 
                 // Main Content
-                if (uiState.isLoading && uiState.conflicts.isEmpty()) {
+                if (uiState.isLoading && uiState.conflicts.isEmpty() && uiState.recoveries.isEmpty()) {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
                     }
-                } else if (uiState.conflicts.isEmpty()) {
+                } else if (uiState.conflicts.isEmpty() && uiState.recoveries.isEmpty()) {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -145,11 +146,11 @@ fun QuarantineDialog(
                                 }
                             }
                             Text(
-                                text = "No conflicts",
+                                text = "Nothing in Quarantine",
                                 style = MaterialTheme.typography.titleMedium,
                             )
                             Text(
-                                text = "Every synced file matches across your devices.",
+                                text = "Pending conflicts and recoverable deletions appear here.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -160,6 +161,26 @@ fun QuarantineDialog(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        if (uiState.recoveries.isNotEmpty()) {
+                            item { Text("Recently deleted", style = MaterialTheme.typography.titleMedium) }
+                            items(uiState.recoveries, key = { it.id }) { recovery ->
+                                Card(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        modifier = Modifier.padding(16.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(recovery.relativePath, style = MaterialTheme.typography.titleSmall)
+                                            Text(recovery.folderId, style = MaterialTheme.typography.bodySmall)
+                                        }
+                                        TextButton(
+                                            onClick = { viewModel.undoDeletion(recovery.id) },
+                                            enabled = !uiState.isLoading
+                                        ) { Text("Undo") }
+                                    }
+                                }
+                            }
+                        }
                         items(uiState.conflicts, key = { it.conflictId }) { conflict ->
                             ConflictItemCard(
                                 conflict = conflict,
@@ -235,9 +256,14 @@ private fun ConflictItemCard(
                 )
             }
 
+            val deletionConflict = conflict.localDeleted || conflict.remoteDeleted
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = "Keep both leaves this device’s file in place and saves the other version in Quarantine.",
+                text = when {
+                    conflict.localDeleted -> "This device deleted the file. The other device edited it."
+                    conflict.remoteDeleted -> "The other device deleted the file. This device edited it."
+                    else -> "Keep both leaves this deviceâ€™s file in place and saves the other version in Quarantine."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -248,14 +274,21 @@ private fun ConflictItemCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Button(onClick = { onResolve(CoreResolveAction.KEEP_BOTH) }) {
-                    Text("Keep both")
-                }
-                FilledTonalButton(onClick = { onResolve(CoreResolveAction.ACCEPT_LOCAL) }) {
-                    Text("Keep this device's")
-                }
-                FilledTonalButton(onClick = { onResolve(CoreResolveAction.ACCEPT_REMOTE) }) {
-                    Text("Keep other device's")
+                if (deletionConflict) {
+                    val keep = if (conflict.localDeleted) CoreResolveAction.ACCEPT_REMOTE else CoreResolveAction.ACCEPT_LOCAL
+                    val delete = if (conflict.localDeleted) CoreResolveAction.ACCEPT_LOCAL else CoreResolveAction.ACCEPT_REMOTE
+                    Button(onClick = { onResolve(keep) }) { Text("Keep file") }
+                    FilledTonalButton(onClick = { onResolve(delete) }) { Text("Accept deletion") }
+                } else {
+                    Button(onClick = { onResolve(CoreResolveAction.KEEP_BOTH) }) {
+                        Text("Keep both")
+                    }
+                    FilledTonalButton(onClick = { onResolve(CoreResolveAction.ACCEPT_LOCAL) }) {
+                        Text("Keep this device's")
+                    }
+                    FilledTonalButton(onClick = { onResolve(CoreResolveAction.ACCEPT_REMOTE) }) {
+                        Text("Keep other device's")
+                    }
                 }
                 OutlinedButton(onClick = onInspectDiffClick) {
                     Text(if (isSelected) "Hide changes" else "Compare")

@@ -210,6 +210,8 @@ interface SynapseApiClient {
     /**
      * Retrieves the list of files in virtual quarantine / conflict state.
      */
+    suspend fun getDeletionRecoveries(): List<CoreDeletionRecovery> = emptyList()
+    suspend fun undoDeletion(id: String): Unit = error("Deletion recovery is unavailable")
     suspend fun getConflicts(): List<CoreQuarantineConflict>
 
     /**
@@ -737,6 +739,9 @@ internal class SynapseApiClientImpl(
         saveFolder(folder.copy(devices = (folder.devices + FolderDeviceReference(deviceId)).distinctBy { it.deviceID }))
         return true
     }
+
+    override suspend fun getDeletionRecoveries(): List<CoreDeletionRecovery> = coreClient.getDeletionRecoveries()
+    override suspend fun undoDeletion(id: String) = coreClient.undoDeletion(id)
 
     override suspend fun getConflicts(): List<CoreQuarantineConflict> = coreClient.getConflicts()
 
