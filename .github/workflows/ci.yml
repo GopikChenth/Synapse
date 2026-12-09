@@ -19,9 +19,10 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: synapse-core
+        working-directory: .build-engine
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/checkout-engine
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -29,7 +30,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: synapse-core
+          workspaces: .build-engine
 
       - name: Build
         run: cargo build --locked --all-targets
@@ -70,5 +71,7 @@ jobs:
       - name: Compile shared + desktop (JVM)
         run: ./gradlew :app:shared:compileKotlinJvm :app:desktopApp:compileKotlin --no-daemon
 
+      - uses: ./.github/actions/build-android-engine
+
       - name: Assemble Android debug
-        run: ./gradlew :app:androidApp:assembleDebug --no-daemon
+        run: ./gradlew :app:androidApp:assembleDebug -Psynapse.androidEngineDir="$GITHUB_WORKSPACE/jniLibs" --no-daemon

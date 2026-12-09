@@ -19,21 +19,14 @@ captures
 node_modules/
 *.zip
 **/bin/
-!/bin/
-!/bin/synapse-core
-!/bin/synapse-core.exe
-!/bin/android/
-!/app/desktopApp/bin/
-/app/desktopApp/bin/main/
-!/app/desktopApp/bin/synapse-core
-!/app/desktopApp/bin/synapse-core.exe
+/app/androidApp/src/main/jniLibs/
+/jniLibs/
+/.build-engine/
 **/out/
 dist/
 .claude/
 /ArcadeLabs/
 
-# Rust Native Engine Build Cache
-synapse-core/target/
 *.pkg.tar.zst
 *.apk
 hs_err_pid*.log

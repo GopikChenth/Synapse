@@ -16,7 +16,7 @@
 
 ---
 
-**Synapse** keeps folders in sync directly between your devices, with no cloud in between. Its engine, **Synapse Core** (Rust, in [`/synapse-core`](./synapse-core)), handles indexing, content-defined chunking, end-to-end encrypted peer connections and three-way conflict merging. The app, built with Kotlin Multiplatform and Compose Multiplatform, provides a Material 3 interface across Android, Desktop (JVM), and Web browsers.
+**Synapse** keeps folders in sync directly between your devices, with no cloud in between. Its engine, **Synapse Core** ([standalone Rust repository](https://github.com/GopikChenth/Synaptic_Core)), handles indexing, content-defined chunking, end-to-end encrypted peer connections and three-way conflict merging. The app, built with Kotlin Multiplatform and Compose Multiplatform, provides a Material 3 interface across Android, Desktop (JVM), and Web browsers.
 
 ---
 
@@ -70,12 +70,16 @@ npx remotion render SynapseShowcase out/synapse-showcase.mp4
 
 ### 🚀 Running the Apps
 
-You can run these configurations directly from Android Studio / IntelliJ IDEA's run widget, or run them from the terminal:
+Check out Synaptic Core alongside Synapse in a directory named [`Synaptic Core`](https://github.com/GopikChenth/Synaptic_Core). Set `SYNAPTIC_CORE_DIR` or pass `-Psynapse.coreDir=/path/to/Synaptic-Core` if your checkout is elsewhere. CI and releases use the revision pinned in [the engine checkout action](.github/actions/checkout-engine/action.yml).
+
+Build the desktop engine from the Synapse root with `./gradlew buildSynapseCore`. This stages the executable in `bin/`.
+
+For Android, set `ANDROID_NDK_HOME` and run `bash scripts/build-android.sh` from the Synaptic Core checkout. From the Synapse root, pass the resulting `dist/android/jniLibs` directory to Gradle. Use `gradlew.bat` on Windows.
 
 #### 📱 Android Target
 * **Android App:**
   ```bash
-  ./gradlew :app:androidApp:assembleDebug
+  ./gradlew :app:androidApp:assembleDebug -Psynapse.androidEngineDir="../Synaptic Core/dist/android/jniLibs"
   ```
 
 #### 💻 Desktop Target

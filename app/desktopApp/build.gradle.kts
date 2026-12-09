@@ -23,9 +23,12 @@ dependencies {
 
 val windowsEngineResources = layout.buildDirectory.dir("windowsEngineResources")
 val stageWindowsEngine = if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
-    val engine = providers.gradleProperty("synapse.windowsEngine").orNull?.let { file(it) }
-        ?: rootProject.file("bin/synapse-core.exe")
+    val suppliedEngine = providers.gradleProperty("synapse.windowsEngine").orNull?.let { file(it) }
+    val engine = suppliedEngine ?: rootProject.file("bin/synapse-core.exe")
     tasks.register<Sync>("stageWindowsEngine") {
+        if (suppliedEngine == null && !engine.isFile) {
+            dependsOn(":buildSynapseCore")
+        }
         from(provider {
             require(engine.isFile) { "Synapse Core executable is missing at $engine" }
             engine

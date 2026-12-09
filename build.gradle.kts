@@ -11,34 +11,33 @@ plugins {
     alias(libs.plugins.kotlin.serialization) apply false
 }
 
+val synapticCoreDir = providers.gradleProperty("synapse.coreDir")
+    .orElse(providers.environmentVariable("SYNAPTIC_CORE_DIR"))
+    .map { file(it) }
+    .orElse(layout.projectDirectory.dir("../Synaptic Core").asFile)
+
 tasks.register<Exec>("buildSynapseCore") {
     group = "native"
-    description = "Compiles native Synapse Core using Cargo and syncs binaries to bin/ and app/desktopApp/bin/"
-    workingDir = file("synapse-core")
-    commandLine("cargo", "build", "--release")
-    doLast {
-        val exeName = if (System.getProperty("os.name").lowercase().contains("win")) "synapse-core.exe" else "synapse-core"
-        val built = file("synapse-core/target/release/$exeName")
-        if (built.exists()) {
-            copy {
-                from(built)
-                into(file("bin"))
-            }
-            copy {
-                from(built)
-                into(file("app/desktopApp/bin"))
-            }
+    description = "Builds the standalone Synaptic Core engine and stages the desktop executable"
+    val engineDir = synapticCoreDir.get()
+    val targetDir = layout.buildDirectory.dir("synapticCore").get().asFile
+    val exeName = if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
+        "synapse-core.exe"
+    } else {
+        "synapse-core"
+    }
+    workingDir = engineDir
+    commandLine("cargo", "build", "--locked", "--release", "--bin", "synapse-core", "--target-dir", targetDir)
+    doFirst {
+        require(engineDir.resolve("Cargo.toml").isFile) {
+            "Synaptic Core was not found at $engineDir. Set -Psynapse.coreDir or SYNAPTIC_CORE_DIR."
         }
-        val androidSo = file("synapse-core/bin/android/x86_64/libsynapse.so")
-        if (androidSo.exists()) {
-            copy {
-                from(androidSo)
-                into(file("bin/android/x86_64"))
-            }
-            copy {
-                from(androidSo)
-                into(file("app/androidApp/src/main/jniLibs/x86_64"))
-            }
+    }
+    doLast {
+        val built = targetDir.resolve("release/$exeName")
+        copy {
+            from(built)
+            into(file("bin"))
         }
     }
 }

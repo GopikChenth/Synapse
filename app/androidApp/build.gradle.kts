@@ -25,6 +25,19 @@ dependencies {
 }
 
 val androidEngineDir = providers.gradleProperty("synapse.androidEngineDir").orNull?.let { file(it) }
+val packagedEngineDir = androidEngineDir ?: file("src/main/jniLibs")
+val verifyPackagedEngine = tasks.register("verifyPackagedEngine") {
+    doLast {
+        require(listOf("arm64-v8a", "armeabi-v7a", "x86_64").any { abi ->
+            packagedEngineDir.resolve("$abi/libsynapse.so").isFile
+        }) {
+            "Synaptic Core Android engine is missing at $packagedEngineDir. Build it in Synaptic Core and set -Psynapse.androidEngineDir to its jniLibs directory."
+        }
+    }
+}
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("NativeLibs") }.configureEach {
+    dependsOn(verifyPackagedEngine)
+}
 
 android {
     namespace = "com.arcadelabs.synapse"

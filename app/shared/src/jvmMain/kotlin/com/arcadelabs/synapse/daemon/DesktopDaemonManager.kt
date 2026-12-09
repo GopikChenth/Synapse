@@ -235,13 +235,19 @@ class DesktopDaemonManager {
     private fun resolveExecutableFile(binDir: File): File {
         val userHome = System.getProperty("user.home") ?: "."
         val userDir = File(System.getProperty("user.dir") ?: ".")
+        val projectDir = if (userDir.name == "desktopApp" && userDir.parentFile?.name == "app") {
+            userDir.parentFile.parentFile
+        } else {
+            userDir
+        }
 
         val synapseCandidates = listOfNotNull(
             System.getProperty("compose.application.resources.dir")?.let { File(it, synapseExeName) },
-            File(userDir, "app/desktopApp/bin/$synapseExeName"),
-            File(userDir, "bin/$synapseExeName"),
+            File(projectDir, "app/desktopApp/bin/$synapseExeName"),
+            File(projectDir, "bin/$synapseExeName"),
             File(binDir, synapseExeName),
-            File(userDir, "synapse-core/target/release/$synapseExeName"),
+            System.getenv("SYNAPTIC_CORE_DIR")?.let { File(it, "target/release/$synapseExeName") },
+            File(projectDir, "../Synaptic Core/target/release/$synapseExeName"),
             File(userHome, "Projects/Synapse Core/bin/$synapseExeName"),
             File(userHome, "Projects/Synapse Core/target/release/$synapseExeName"),
             File(userHome, ".local/bin/$synapseExeName"),

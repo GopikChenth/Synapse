@@ -1,0 +1,11 @@
+name: Check out Synaptic Core
+description: Check out the engine revision used by Synapse CI and releases
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+      with:
+        repository: GopikChenth/Synaptic_Core
+        ref: 9fdf4b955b2d49904ad43e1d5ff747158c0e59a7
+        path: .build-engine
+        persist-credentials: false

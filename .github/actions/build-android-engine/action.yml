@@ -1,0 +1,25 @@
+name: Build Synaptic Core for Android
+description: Build and verify the native engine for all supported Android ABIs
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/checkout-engine
+
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android
+
+    - uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: .build-engine
+
+    - uses: nttld/setup-ndk@v1
+      id: ndk
+      with:
+        ndk-version: r28c
+
+    - name: Build and verify Android executables
+      shell: bash
+      env:
+        ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+      run: bash .build-engine/scripts/build-android.sh --out "$GITHUB_WORKSPACE/jniLibs"

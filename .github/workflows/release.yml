@@ -61,6 +61,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+      - uses: ./.github/actions/checkout-engine
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -69,22 +70,22 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: synapse-core
+          workspaces: .build-engine
 
       - name: Test engine
         if: runner.os == 'Linux'
-        working-directory: synapse-core
+        working-directory: .build-engine
         run: cargo test --locked
 
       - name: Build release engine
-        working-directory: synapse-core
+        working-directory: .build-engine
         run: cargo build --locked --release --target ${{ matrix.target }} --bin synapse-core
 
       - name: Stage binary
         shell: bash
         run: |
           mkdir -p engine-dist
-          cp synapse-core/target/${{ matrix.target }}/release/${{ matrix.bin }} engine-dist/${{ matrix.bin }}
+          cp .build-engine/target/${{ matrix.target }}/release/${{ matrix.bin }} engine-dist/${{ matrix.bin }}
 
       - name: Upload engine
         uses: actions/upload-artifact@v4
@@ -100,43 +101,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: synapse-core
-
-      - name: Setup Android NDK
-        id: ndk
-        uses: nttld/setup-ndk@v1
-        with:
-          # r28c built the engine binaries previously committed to jniLibs. NDK r28+ lays
-          # executables out for 16 KB pages by default; r26 and older use 4 KB, which
-          # Android 15+ devices with 16 KB pages refuse to execute.
-          ndk-version: r28c
-
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-ndk
-
-      - name: Build engine for all ABIs
-        working-directory: synapse-core
-        env:
-          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
-        run: cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 build --locked --release --bin synapse-core
-
-      - name: Stage jniLibs
-        run: |
-          mkdir -p jniLibs/arm64-v8a jniLibs/armeabi-v7a jniLibs/x86_64
-          cp synapse-core/target/aarch64-linux-android/release/synapse-core jniLibs/arm64-v8a/libsynapse.so
-          cp synapse-core/target/armv7-linux-androideabi/release/synapse-core jniLibs/armeabi-v7a/libsynapse.so
-          cp synapse-core/target/x86_64-linux-android/release/synapse-core jniLibs/x86_64/libsynapse.so
-
-      - name: Verify Android engine binaries
-        run: bash synapse-core/scripts/verify-android-engine.sh jniLibs
+      - uses: ./.github/actions/build-android-engine
 
       - name: Upload jniLibs
         uses: actions/upload-artifact@v4
@@ -161,7 +126,7 @@ jobs:
 
       - name: Use freshly built engine
         run: |
-          for dest in bin app/desktopApp/bin synapse-core/bin; do
+          for dest in bin app/desktopApp/bin; do
             mkdir -p "$dest"
             cp engine-dl/synapse-core "$dest/synapse-core"
             chmod +x "$dest/synapse-core"
@@ -217,7 +182,7 @@ jobs:
 
       - name: Use freshly built engine
         run: |
-          for dest in bin app/desktopApp/bin synapse-core/bin; do
+          for dest in bin app/desktopApp/bin; do
             mkdir -p "$dest"
             cp engine-dl/synapse-core "$dest/synapse-core"
             chmod +x "$dest/synapse-core"
@@ -289,7 +254,7 @@ jobs:
       - name: Use freshly built engine
         shell: bash
         run: |
-          for dest in bin app/desktopApp/bin synapse-core/bin; do
+          for dest in bin app/desktopApp/bin; do
             mkdir -p "$dest"
             cp engine-dl/synapse-core.exe "$dest/synapse-core.exe"
           done
