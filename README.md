@@ -16,11 +16,26 @@
 
 ---
 
-**Synapse** keeps folders in sync directly between your devices, with no cloud in between. Its engine, **Synapse Core** ([standalone Rust repository](https://github.com/GopikChenth/Synaptic_Core)), handles indexing, content-defined chunking, end-to-end encrypted peer connections and three-way conflict merging. The app, built with Kotlin Multiplatform and Compose Multiplatform, provides a Material 3 interface across Android, Desktop (JVM), and Web browsers.
+# Synapse
 
----
+**Synapse** is the app for pairing devices, sharing folders, and reviewing sync activity. It controls [Synaptic Core](https://github.com/GopikChenth/Synaptic_Core), the standalone Rust engine that scans folders, transfers data, and resolves file revisions. Windows and Android packages bundle the engine. The web client connects to a running daemon.
 
-### 🖥️ Architecture & Workflow
+## Install and use Synapse
+
+Download the Windows installer or Android APK from [Synapse Releases](https://github.com/GopikChenth/Synapse/releases). For USB testing, enable USB debugging on the phone, approve your computer, and use Android SDK Platform-Tools to install the APK.
+
+```powershell
+adb devices
+adb install -r "C:\path\to\Synapse.apk"
+```
+
+1. Open Synapse on both devices. On Android, tap **Start** to start the engine.
+2. Add the other device by its device ID and approve the pairing request on the receiver. On Windows, open **Settings > Received pairing requests** if you miss the prompt.
+3. Share a folder with the paired device. Accept the folder invitation on the receiver and select its destination.
+
+Open **Dashboard > Quarantine** to review conflicts. If one device edited a file and another deleted it, choose **Keep file** or **Accept deletion**. To restore a recoverable deletion, open **Recently deleted** in Quarantine and select **Undo**. Use updated builds on both devices for deletion replay.
+
+## Architecture & Workflow
 
 <p align="center">
   <img src="assets/readme/workflow.svg?v=3" alt="Synapse Architecture & Workflow" width="100%">
@@ -54,7 +69,7 @@ npx remotion render SynapseShowcase out/synapse-showcase.mp4
 
 ---
 
-### 📁 Project Structure
+## Project Structure
 
 * **[`/app/shared`](./app/shared/src)**: The core UI and business logic shared across all platforms using Compose Multiplatform.
   * **[`commonMain`](./app/shared/src/commonMain/kotlin)**: Shared layouts, controllers, and resources.
@@ -68,29 +83,42 @@ npx remotion render SynapseShowcase out/synapse-showcase.mp4
 
 ---
 
-### 🚀 Running the Apps
+## Running the Apps
 
-Check out Synaptic Core alongside Synapse in a directory named [`Synaptic Core`](https://github.com/GopikChenth/Synaptic_Core). Set `SYNAPTIC_CORE_DIR` or pass `-Psynapse.coreDir=/path/to/Synaptic-Core` if your checkout is elsewhere. CI and releases use the revision pinned in [the engine checkout action](.github/actions/checkout-engine/action.yml).
+Use JDK 17 or newer and the included Gradle wrapper. Native engine builds need Rust 1.89 or newer and a C toolchain. Android requires SDK Platform 36, Platform-Tools for ADB, and an Android NDK. CI uses NDK r28c.
 
-Build the desktop engine from the Synapse root with `./gradlew buildSynapseCore`. This stages the executable in `bin/`.
+Clone both repositories into the same parent directory.
 
-For Android, set `ANDROID_NDK_HOME` and run `bash scripts/build-android.sh` from the Synaptic Core checkout. From the Synapse root, pass the resulting `dist/android/jniLibs` directory to Gradle. Use `gradlew.bat` on Windows.
+```bash
+git clone https://github.com/GopikChenth/Synapse.git
+git clone https://github.com/GopikChenth/Synaptic_Core.git "Synaptic Core"
+```
 
-#### 📱 Android Target
-* **Android App:**
-  ```bash
-  ./gradlew :app:androidApp:assembleDebug -Psynapse.androidEngineDir="../Synaptic Core/dist/android/jniLibs"
-  ```
+If the engine checkout is elsewhere, set `SYNAPTIC_CORE_DIR` or pass `-Psynapse.coreDir=<absolute path>`. CI and releases use the revision pinned in the [engine checkout action](.github/actions/checkout-engine/action.yml).
 
-#### 💻 Desktop Target
-* **Development (Hot Reload):**
-  ```bash
-  ./gradlew :app:desktopApp:hotRun --auto
-  ```
-* **Standard Execution:**
-  ```bash
-  ./gradlew :app:desktopApp:run
-  ```
+### Windows desktop and installer
+
+Run these commands from the Synapse checkout in PowerShell. Close the development app before running the installer command.
+
+```powershell
+.\gradlew.bat buildSynapseCore :app:desktopApp:run
+.\gradlew.bat :app:desktopApp:packageDistributionForCurrentOS
+```
+
+The engine build stages `bin/synapse-core.exe`. Windows packaging requires WiX. The EXE is under `app/desktopApp/build/compose/binaries/main/exe/` and the MSI is under `app/desktopApp/build/compose/binaries/main/msi/`. To package a specific engine binary, pass `-Psynapse.windowsEngine=<absolute path>`.
+
+For desktop development on Linux or macOS, use `./gradlew buildSynapseCore :app:desktopApp:run`.
+
+### Android APK
+
+Set `ANDROID_NDK_HOME` to the installed NDK and run `bash scripts/build-android.sh` in the Synaptic Core checkout. Use Git Bash on Windows. The script writes the engine binaries to `dist/android/jniLibs`. Pass its absolute path to Gradle from the Synapse checkout.
+
+```powershell
+.\gradlew.bat :app:androidApp:assembleDebug '-Psynapse.androidEngineDir=S:/Web Projects/Synaptic Core/dist/android/jniLibs'
+adb install -r app/androidApp/build/outputs/apk/debug/androidApp-debug.apk
+```
+
+Replace the example engine path with your checkout path. On Linux or macOS, use `./gradlew` with the same task and property. See [Android release signing](docs/RELEASE_SIGNING.md) for distributing APK updates with a consistent signing key.
 
 #### 🐧 Linux Packaging (Arch Linux & CachyOS)
 * **Arch Linux Build (`PKGBUILD`):**
@@ -134,18 +162,10 @@ Run tests inside your IDE gutter or run them from the command line:
 
 ---
 
-### ⚠️ Web Deployment Constraints
+## Web Deployment Constraints
 
-When compiling or deploying the Web (WasmJs/JS) targets, browsers enforce strict security rules that affect communication with the Synapse Core engine:
+The engine allows localhost origins for web development. For a hosted web client, serve the web assets and proxy the engine API and WebSocket on the same origin. HTTPS pages can block requests to an insecure API endpoint. Keep the daemon bound to loopback behind the proxy and protect access to the API with authentication.
 
-> [!WARNING]
-> **CORS (Cross-Origin Resource Sharing)**
-> By default, the Synapse Core engine rejects requests from browser origins it has not been told to trust. This prevents browser applications hosted on a different origin (e.g., Synapse on `http://localhost:8080`) from making REST calls to the daemon.
-> 
-> * **Workaround:** Start the engine with `--allow-origin <origin>` for the web app's origin, run the Synapse Web App as a browser extension with host permissions, or serve both the Synapse assets and the daemon through a reverse proxy.
+## License
 
-> [!IMPORTANT]
-> **Mixed-Content Restrictions**
-> Modern web browsers block insecure HTTP requests (like the local engine on `http://127.0.0.1:8384`) from sites served securely over HTTPS.
-> 
-> * **Workaround:** If hosting Synapse on a secure HTTPS server, you must serve the engine's API over HTTPS, e.g. through a reverse proxy (and ensure you accept its certificate in your browser).
+The app repository includes the [GNU General Public License v3](LICENSE). [Synaptic Core](https://github.com/GopikChenth/Synaptic_Core) is licensed separately under MIT.
