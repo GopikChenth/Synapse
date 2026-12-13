@@ -8,30 +8,24 @@ plugins {
 
 kotlin {
     js {
-        browser()
+        browser { commonWebpackConfig { outputFileName = "webApp.js" } }
         binaries.executable()
     }
 
     @OptIn(ExperimentalWasmDsl::class)
     wasmJs {
-        browser()
+        browser { commonWebpackConfig { outputFileName = "webApp.js" } }
         binaries.executable()
     }
 
     sourceSets {
+        val webMain by creating { dependsOn(commonMain.get()) }
+        jsMain.get().dependsOn(webMain)
+        wasmJsMain.get().dependsOn(webMain)
         commonMain.dependencies {
             implementation(projects.app.shared)
 
             implementation(libs.compose.ui)
-        }
-    }
-}
-
-afterEvaluate {
-    tasks.configureEach {
-        if (name.contains("test", ignoreCase = true)) {
-            enabled = false
-            group = null
         }
     }
 }

@@ -10,6 +10,7 @@ fun main() {
     startKoin {
         modules(
             coreDiModule,
+            com.arcadelabs.synapse.di.appDiModule,
             org.koin.dsl.module {
                 single<com.arcadelabs.synapse.core.network.ApiKeyProvider> { com.arcadelabs.synapse.core.network.EmptyApiKeyProvider() }
             }

@@ -37,7 +37,8 @@ fun DevicesScreen(
     var deviceToDelete by remember { mutableStateOf<DeviceUiModel?>(null) }
 
     val filteredDevices = remember(devices, myId) {
-        devices.filter { it.id.normalizeDeviceId() != myId.normalizeDeviceId() }
+        val localId = myId.normalizeDeviceId()
+        devices.filter { it.id.normalizeDeviceId() != localId }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {

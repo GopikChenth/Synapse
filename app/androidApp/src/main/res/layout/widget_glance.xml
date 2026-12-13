@@ -77,8 +77,7 @@
                 android:layout_height="24dp"
                 android:layout_gravity="center"
                 android:src="@drawable/ic_widget_follow"
-                android:contentDescription="Cycle Sync Behavior"
-                android:tint="@color/widget_icon_tint" />
+                android:contentDescription="Cycle Sync Behavior" />
         </FrameLayout>
 
         <!-- Bottom Right: Scan QR Code Button (Icon Only) -->
@@ -98,8 +97,7 @@
                 android:layout_height="24dp"
                 android:layout_gravity="center"
                 android:src="@drawable/ic_widget_scan"
-                android:contentDescription="Scan Device QR Code"
-                android:tint="@color/widget_icon_tint" />
+                android:contentDescription="Scan Device QR Code" />
         </FrameLayout>
     </LinearLayout>
 </LinearLayout>

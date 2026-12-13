@@ -302,7 +302,7 @@ class SynapseSyncService : Service() {
 
     private fun createNotification(content: String, progressPercent: Int? = null): Notification {
         val manager = getSystemService(NotificationManager::class.java)
-        val canPostPromoted = if (Build.VERSION.SDK_INT >= 35) {
+        val canPostPromoted = if (Build.VERSION.SDK_INT >= 36) {
             try {
                 manager.canPostPromotedNotifications()
             } catch (_: Throwable) {
@@ -329,7 +329,7 @@ class SynapseSyncService : Service() {
         }
         val pendingIntent = PendingIntent.getActivity(this, 0, intent, pendingIntentFlags)
 
-        if (canPostPromoted && progressPercent != null) {
+        if (Build.VERSION.SDK_INT >= 36 && canPostPromoted && progressPercent != null) {
             val progressStyle = Notification.ProgressStyle()
                 .setProgressPoints(listOf(
                     Notification.ProgressStyle.Point(0),

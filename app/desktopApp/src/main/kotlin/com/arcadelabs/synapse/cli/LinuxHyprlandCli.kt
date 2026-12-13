@@ -470,8 +470,8 @@ object LinuxHyprlandCli {
 
         // Fallback: Test managed defaults (check default 8384 and 9090)
         for (candidateUrl in listOf(DesktopDaemonManager.MANAGED_BASE_URL, "http://127.0.0.1:9090")) {
-            if (pingApi(candidateUrl, DesktopDaemonManager.MANAGED_API_KEY)) {
-                return Pair(candidateUrl, DesktopDaemonManager.MANAGED_API_KEY)
+            if (pingApi(candidateUrl, DesktopDaemonManager.managedApiKey)) {
+                return Pair(candidateUrl, DesktopDaemonManager.managedApiKey)
             }
         }
 

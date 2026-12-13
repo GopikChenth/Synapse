@@ -9,7 +9,6 @@ on:
       tag_name:
         description: 'Release Tag (e.g. v1.0.0)'
         required: true
-        default: 'v1.0.0'
       custom_notes:
         description: 'Optional custom release notes'
         required: false
@@ -28,12 +27,11 @@ jobs:
     steps:
       - name: Calculate Version
         id: set_version
+        env:
+          INPUT_TAG: ${{ inputs.tag_name }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="${{ github.event.inputs.tag_name }}"
-          else
-            TAG="${GITHUB_REF_NAME}"
-          fi
+          TAG="${INPUT_TAG:-$GITHUB_REF_NAME}"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$ ]] || exit 1
           RAW_VER=$(echo "$TAG" | sed 's/^v//')
           echo "version=${TAG}" >> $GITHUB_OUTPUT
           echo "raw_version=${RAW_VER}" >> $GITHUB_OUTPUT
@@ -302,17 +300,21 @@ jobs:
           name: engine-android-jniLibs
           path: app/androidApp/src/main/jniLibs
 
-      - name: Prepare release signing key
+      - name: Require release signing credentials
         env:
+          SYNAPSE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SYNAPSE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SYNAPSE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/synapse-release.jks"
-            echo "SYNAPSE_KEYSTORE_FILE=$RUNNER_TEMP/synapse-release.jks" >> "$GITHUB_ENV"
-            echo "Release signing key configured."
-          else
-            echo "::warning title=Android release is debug-signed::Add the ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD secrets (see docs/RELEASE_SIGNING.md). Debug-signed APKs cannot update each other or be published on Google Play."
-          fi
+          set -euo pipefail
+          : "${ANDROID_KEYSTORE_BASE64:?Missing release keystore}"
+          : "${SYNAPSE_KEYSTORE_PASSWORD:?Missing keystore password}"
+          : "${SYNAPSE_KEY_ALIAS:?Missing key alias}"
+          : "${SYNAPSE_KEY_PASSWORD:?Missing key password}"
+          umask 077
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/synapse-release.jks"
+          echo "SYNAPSE_KEYSTORE_FILE=$RUNNER_TEMP/synapse-release.jks" >> "$GITHUB_ENV"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -332,18 +334,28 @@ jobs:
           SYNAPSE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           SYNAPSE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           SYNAPSE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: ./gradlew :app:androidApp:assembleRelease --no-daemon
+        run: ./gradlew :core:jvmTest :app:shared:jvmTest :app:desktopApp:test :server:test :app:webApp:build :app:androidApp:lintRelease :app:androidApp:assembleRelease --no-daemon --no-configuration-cache
 
-      - name: Verify the APK contains this run's engine
+      - name: Verify signing certificate and packaged engine hashes
+        env:
+          SYNAPSE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SYNAPSE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
+          set -euo pipefail
           apk=app/androidApp/build/outputs/apk/release/androidApp-release.apk
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$signer" verify --print-certs "$apk" > "$RUNNER_TEMP/signer.txt"
+          if grep -qi 'CN=Android Debug' "$RUNNER_TEMP/signer.txt"; then
+            echo "::error::Debug certificates cannot be published"
+            exit 1
+          fi
+          expected=$(keytool -exportcert -keystore "$SYNAPSE_KEYSTORE_FILE" -storepass:env SYNAPSE_KEYSTORE_PASSWORD -alias "$SYNAPSE_KEY_ALIAS" | sha256sum | cut -d' ' -f1)
+          grep -Fxi "Signer #1 certificate SHA-256 digest: $expected" "$RUNNER_TEMP/signer.txt"
           for abi in arm64-v8a armeabi-v7a x86_64; do
-            if ! unzip -p "$apk" "lib/$abi/libsynapse.so" | grep -qaF 'synapse-quic (mTLS)'; then
-              echo "::error::lib/$abi/libsynapse.so is missing from the APK or is not the engine built in this run"
-              exit 1
-            fi
+            expected=$(sha256sum "app/androidApp/src/main/jniLibs/$abi/libsynapse.so" | cut -d' ' -f1)
+            actual=$(unzip -p "$apk" "lib/$abi/libsynapse.so" | sha256sum | cut -d' ' -f1)
+            [[ "$actual" == "$expected" ]] || { echo "::error::Engine mismatch for $abi"; exit 1; }
           done
-          echo "APK contains the current engine for all 3 ABIs."
 
       - name: Prepare APK Artifact
         run: cp app/androidApp/build/outputs/apk/release/androidApp-release.apk Synapse-${{ needs.version-env.outputs.version }}.apk
@@ -398,9 +410,10 @@ jobs:
 
       - name: Create Dynamic Release Body
         id: release_body
+        env:
+          CUSTOM_NOTES: ${{ inputs.custom_notes }}
         run: |
           VER="${{ needs.version-env.outputs.version }}"
-          CUSTOM_NOTES="${{ github.event.inputs.custom_notes }}"
           
           cat << EOF > release_body.md
           ## Synapse ${VER} 🎉
@@ -451,7 +464,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.version-env.outputs.version }}
-          clobber: true
+          clobber: false
+          fail_on_unmatched_files: true
           files: |
             Synapse-Linux-x64-${{ needs.version-env.outputs.version }}.tar.gz
             Synapse-Desktop-${{ needs.version-env.outputs.version }}.jar

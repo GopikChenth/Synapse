@@ -279,26 +279,17 @@ internal class SynapseApiClientImpl(
     }
     
     private val apiKeyMutex = kotlinx.coroutines.sync.Mutex()
-    private var cachedApiKey: String? = null
 
-    private suspend fun getOrResolveApiKey(): String {
-        val prefKey = preferencesHelper.apiKey.trim()
-        if (prefKey.isNotEmpty()) {
-            return prefKey
-        }
-        var key = cachedApiKey
-        if (key != null) return key
-        return apiKeyMutex.withLock {
-            cachedApiKey?.let { return@withLock it }
-            val resolved = apiKeyProvider.getApiKey()?.trim().orEmpty()
-            val effectiveKey = resolved.ifEmpty { "synapse-managed-api-key-2025" }
-            cachedApiKey = effectiveKey
-            preferencesHelper.apiKey = effectiveKey
-            effectiveKey
+    private suspend fun getOrResolveApiKey(): String = apiKeyMutex.withLock {
+        preferencesHelper.apiKey.trim().ifEmpty {
+            val key = apiKeyProvider.getApiKey()?.trim().orEmpty()
+            if (key.isNotEmpty()) preferencesHelper.apiKey = key
+            key
         }
     }
 
     private fun io.ktor.client.request.HttpRequestBuilder.authHeaders(key: String) {
+        if (key.isBlank()) return
         header("X-API-Key", key)
         header("Authorization", "Bearer $key")
     }

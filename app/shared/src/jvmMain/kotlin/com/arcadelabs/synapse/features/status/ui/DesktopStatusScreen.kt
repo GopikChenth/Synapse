@@ -10,7 +10,7 @@ fun DesktopStatusScreen(
     isRunning: Boolean,
     onRunningChanged: (Boolean) -> Unit
 ) {
-    DesktopPage(title = "Start", maxContentWidth = 840.dp) {
+    DesktopPage(title = "Engine", maxContentWidth = 840.dp) {
         StatusScreen(isRunning, onRunningChanged)
     }
 }

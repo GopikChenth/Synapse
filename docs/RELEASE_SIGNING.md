@@ -1,8 +1,6 @@
 # Android release signing
 
-Until a release key is configured, release APKs are signed with a **debug** key. On CI that key is regenerated on every run, so:
-- users cannot install an update over a previous version (the signature differs), and
-- Google Play rejects debug-signed apps.
+Local release builds without a keystore are unsigned. Publishing any APK, including a release candidate, requires the release credentials below. Use the debug variant for development.
 
 Set this up once. It takes about 5 minutes.
 
@@ -30,7 +28,7 @@ In the repository, open **Settings → Secrets and variables → Actions → New
 | `ANDROID_KEY_ALIAS` | `synapse` (or whatever you used) |
 | `ANDROID_KEY_PASSWORD` | Key password |
 
-The release workflow decodes the key, signs the APK with it, and deletes nothing from your repo. If the secrets are missing, the build still succeeds but shows the warning **"Android release is debug-signed"**.
+The workflow stops on missing credentials. It verifies the APK signer against the configured certificate, rejects the Android debug certificate, and checks the SHA-256 digest of every packaged engine against the build artifacts.
 
 ## 3. Optional: sign local release builds
 

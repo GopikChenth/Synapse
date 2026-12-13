@@ -40,7 +40,7 @@ class DesktopDaemonManager {
             runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrNull().orEmpty().ifBlank { "Desktop" }
         }
 
-        const val MANAGED_API_KEY  = "synapse-managed-api-key-2025"
+        val managedApiKey get() = com.arcadelabs.synapse.core.network.ManagedCredential.key
         const val MANAGED_BASE_URL = "http://127.0.0.1:8384"
 
         private fun getDownloadUrl(): String {
@@ -96,8 +96,8 @@ class DesktopDaemonManager {
         } else null
         val engineInUse = "Another Synapse engine is already running. Exit the other Synapse app from the system tray, then retry."
         if (bundledEngine != null) {
-            if (pingUrl("$MANAGED_BASE_URL/api/v1/system/ping", MANAGED_API_KEY) ||
-                pingApi(MANAGED_BASE_URL, MANAGED_API_KEY)
+            if (pingUrl("$MANAGED_BASE_URL/api/v1/system/ping", managedApiKey) ||
+                pingApi(MANAGED_BASE_URL, managedApiKey)
             ) {
                 _state.value = DaemonState.Error(engineInUse)
                 return
@@ -152,10 +152,9 @@ class DesktopDaemonManager {
                     binFile.absolutePath,
                     "-H", homeDir.absolutePath,
                     "-p", "8384",
-                    "--token", MANAGED_API_KEY,
                     "--device-name", localDeviceName,
                     "run"
-                )
+                ).apply { environment()["SYNAPSE_TOKEN"] = managedApiKey }
             } else {
                 ProcessBuilder(
                     binFile.absolutePath,
@@ -164,7 +163,7 @@ class DesktopDaemonManager {
                     "--no-browser",
                     "--no-restart",
                     "--no-upgrade",
-                    "--gui-apikey",  MANAGED_API_KEY,
+                    "--gui-apikey",  managedApiKey,
                     "--gui-address", "127.0.0.1:8384"
                 ).apply {
                     environment()["STNOUPGRADE"] = "1"
@@ -194,7 +193,7 @@ class DesktopDaemonManager {
                 var ready = false
                 var attempts = 0
                 while (attempts < 60 && !ready && !isStopped && proc.isAlive) {
-                    if (pingApi(MANAGED_BASE_URL, MANAGED_API_KEY)) {
+                    if (pingApi(MANAGED_BASE_URL, managedApiKey)) {
                         ready = true
                         break
                     }
@@ -206,7 +205,7 @@ class DesktopDaemonManager {
                 if (isStopped) return
                 if (!ready || !proc.isAlive) {
                     val message = when {
-                        bundledEngine != null && pingUrl("$MANAGED_BASE_URL/api/v1/system/ping", MANAGED_API_KEY) -> engineInUse
+                        bundledEngine != null && pingUrl("$MANAGED_BASE_URL/api/v1/system/ping", managedApiKey) -> engineInUse
                         !proc.isAlive -> "Synapse engine exited before it was ready (code ${proc.exitValue()})."
                         else -> "Daemon ($logTag) did not respond after 30 seconds."
                     }
@@ -215,7 +214,7 @@ class DesktopDaemonManager {
                     return
                 }
 
-                _state.value = DaemonState.Ready(MANAGED_API_KEY, MANAGED_BASE_URL)
+                _state.value = DaemonState.Ready(managedApiKey, MANAGED_BASE_URL)
 
                 val exitCode = proc.waitFor()
                 println("$logTag Daemon process exited with code $exitCode")
@@ -296,8 +295,8 @@ class DesktopDaemonManager {
         // Fast direct check for already running Synapse Core or a legacy engine
         for (port in listOf(8384, 9090)) {
             val candidateUrl = "http://127.0.0.1:$port"
-            if (pingApi(candidateUrl, MANAGED_API_KEY)) {
-                return Pair(MANAGED_API_KEY, candidateUrl)
+            if (pingApi(candidateUrl, managedApiKey)) {
+                return Pair(managedApiKey, candidateUrl)
             }
         }
 

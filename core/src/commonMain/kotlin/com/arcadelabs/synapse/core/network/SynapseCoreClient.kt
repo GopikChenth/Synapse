@@ -63,7 +63,7 @@ interface SynapseCoreClient {
 class SynapseCoreClientImpl(
     private val httpClient: HttpClient,
     private val baseUrlProvider: () -> String = { "http://127.0.0.1:8384" },
-    private val tokenProvider: () -> String? = { "synapse-managed-api-key-2025" }
+    private val tokenProvider: () -> String? = { null }
 ) : SynapseCoreClient {
 
     private fun baseUrl(): String {
@@ -73,19 +73,19 @@ class SynapseCoreClientImpl(
 
     override suspend fun getStatus(): CoreSystemStatus {
         return httpClient.get("${baseUrl()}/api/v1/system/status") {
-            tokenProvider()?.let { header("Authorization", "Bearer $it") }
+            tokenProvider()?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
         }.body()
     }
 
     override suspend fun getVersion(): CoreSystemVersion {
         return httpClient.get("${baseUrl()}/api/v1/system/version") {
-            tokenProvider()?.let { header("Authorization", "Bearer $it") }
+            tokenProvider()?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
         }.body()
     }
 
     override suspend fun getFolders(): List<CoreFolder> {
         return httpClient.get("${baseUrl()}/api/v1/folders") {
-            tokenProvider()?.let { header("Authorization", "Bearer $it") }
+            tokenProvider()?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
         }.body()
     }
 
@@ -101,7 +101,7 @@ class SynapseCoreClientImpl(
     ): Boolean {
         val resp = httpClient.post("${baseUrl()}/api/v1/folders") {
             contentType(ContentType.Application.Json)
-            tokenProvider()?.let { header("Authorization", "Bearer $it") }
+            tokenProvider()?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
             setBody(
                 CoreRegisterFolderRequest(
                     folderId = folderId,
@@ -120,42 +120,42 @@ class SynapseCoreClientImpl(
 
     override suspend fun deleteFolder(folderId: String): Boolean {
         val resp = httpClient.delete("${baseUrl()}/api/v1/folders/${folderId.encodeURLPathPart()}") {
-            tokenProvider()?.let { header("Authorization", "Bearer $it") }
+            tokenProvider()?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
         }
         return resp.status.isSuccess()
     }
 
     override suspend fun pauseFolder(folderId: String): Boolean {
         val resp = httpClient.post("${baseUrl()}/api/v1/folders/$folderId/pause") {
-            tokenProvider()?.let { header("Authorization", "Bearer $it") }
+            tokenProvider()?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
         }
         return resp.status.isSuccess()
     }
 
     override suspend fun resumeFolder(folderId: String): Boolean {
         val resp = httpClient.post("${baseUrl()}/api/v1/folders/$folderId/resume") {
-            tokenProvider()?.let { header("Authorization", "Bearer $it") }
+            tokenProvider()?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
         }
         return resp.status.isSuccess()
     }
 
     override suspend fun rescanFolder(folderId: String): Boolean {
         val resp = httpClient.post("${baseUrl()}/api/v1/folders/$folderId/rescan") {
-            tokenProvider()?.let { header("Authorization", "Bearer $it") }
+            tokenProvider()?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
         }
         return resp.status.isSuccess()
     }
 
     override suspend fun getDevices(): List<CoreDevice> {
         return httpClient.get("${baseUrl()}/api/v1/devices") {
-            tokenProvider()?.let { header("Authorization", "Bearer $it") }
+            tokenProvider()?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
         }.body()
     }
 
     override suspend fun addDevice(deviceId: String, name: String, addresses: List<String>): Boolean {
         val resp = httpClient.post("${baseUrl()}/api/v1/devices") {
             contentType(ContentType.Application.Json)
-            tokenProvider()?.let { header("Authorization", "Bearer $it") }
+            tokenProvider()?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
             setBody(CoreDevice(deviceId = deviceId, name = name, addresses = addresses))
         }
         return resp.status.isSuccess()
@@ -163,48 +163,48 @@ class SynapseCoreClientImpl(
 
     override suspend fun deleteDevice(deviceId: String): Boolean {
         val resp = httpClient.delete("${baseUrl()}/api/v1/devices/$deviceId") {
-            tokenProvider()?.let { header("Authorization", "Bearer $it") }
+            tokenProvider()?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
         }
         return resp.status.isSuccess()
     }
 
     override suspend fun pauseDevice(deviceId: String): Boolean {
         val resp = httpClient.post("${baseUrl()}/api/v1/devices/$deviceId/pause") {
-            tokenProvider()?.let { header("Authorization", "Bearer $it") }
+            tokenProvider()?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
         }
         return resp.status.isSuccess()
     }
 
     override suspend fun resumeDevice(deviceId: String): Boolean {
         val resp = httpClient.post("${baseUrl()}/api/v1/devices/$deviceId/resume") {
-            tokenProvider()?.let { header("Authorization", "Bearer $it") }
+            tokenProvider()?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
         }
         return resp.status.isSuccess()
     }
 
     override suspend fun getPendingDevices(): List<CorePendingDevice> {
         return httpClient.get("${baseUrl()}/api/v1/cluster/pending/devices") {
-            tokenProvider()?.let { header("Authorization", "Bearer $it") }
+            tokenProvider()?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
         }.body()
     }
 
     override suspend fun acceptPendingDevice(deviceId: String): Boolean {
         val resp = httpClient.post("${baseUrl()}/api/v1/cluster/pending/devices/$deviceId/accept") {
-            tokenProvider()?.let { header("Authorization", "Bearer $it") }
+            tokenProvider()?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
         }
         return resp.status.isSuccess()
     }
 
     override suspend fun rejectPendingDevice(deviceId: String): Boolean {
         val resp = httpClient.post("${baseUrl()}/api/v1/cluster/pending/devices/$deviceId/reject") {
-            tokenProvider()?.let { header("Authorization", "Bearer $it") }
+            tokenProvider()?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
         }
         return resp.status.isSuccess()
     }
 
     override suspend fun getPendingFolders(): List<CorePendingFolder> {
         return httpClient.get("${baseUrl()}/api/v1/cluster/pending/folders") {
-            tokenProvider()?.let { header("Authorization", "Bearer $it") }
+            tokenProvider()?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
         }.body()
     }
 
@@ -214,7 +214,7 @@ class SynapseCoreClientImpl(
         return try {
             val resp = httpClient.post("${baseUrl()}/api/v1/cluster/pending/folders/${folderId.encodeURLPathPart()}/accept") {
                 contentType(ContentType.Application.Json)
-                tokenProvider()?.let { header("Authorization", "Bearer $it") }
+                tokenProvider()?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
                 setBody(buildJsonObject {
                     put("device_id", deviceId)
                     put("local_path", path)
@@ -228,20 +228,20 @@ class SynapseCoreClientImpl(
 
     override suspend fun rejectPendingFolder(folderId: String): Boolean {
         val resp = httpClient.post("${baseUrl()}/api/v1/cluster/pending/folders/${folderId.encodeURLPathPart()}/reject") {
-            tokenProvider()?.let { header("Authorization", "Bearer $it") }
+            tokenProvider()?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
         }
         return resp.status.isSuccess()
     }
 
     override suspend fun getConnections(): Map<String, CorePeerConnectionMetrics> {
         return httpClient.get("${baseUrl()}/api/v1/connections") {
-            tokenProvider()?.let { header("Authorization", "Bearer $it") }
+            tokenProvider()?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
         }.body()
     }
 
     override suspend fun getDeletionRecoveries(): List<CoreDeletionRecovery> {
         val response = httpClient.get("${baseUrl()}/api/v1/recoveries") {
-            tokenProvider()?.let { header("Authorization", "Bearer $it") }
+            tokenProvider()?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
         }
         if (response.status == HttpStatusCode.NotFound) return emptyList()
         return response.body()
@@ -249,27 +249,27 @@ class SynapseCoreClientImpl(
 
     override suspend fun undoDeletion(id: String) {
         val response = httpClient.post("${baseUrl()}/api/v1/recoveries/${id.encodeURLPathPart()}/undo") {
-            tokenProvider()?.let { header("Authorization", "Bearer $it") }
+            tokenProvider()?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
         }
         check(response.status.isSuccess()) { response.bodyAsText() }
     }
 
     override suspend fun getConflicts(): List<CoreQuarantineConflict> {
         return httpClient.get("${baseUrl()}/api/v1/conflicts") {
-            tokenProvider()?.let { header("Authorization", "Bearer $it") }
+            tokenProvider()?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
         }.body()
     }
 
     override suspend fun getConflictDiff(conflictId: String): CoreDiffResponse {
         return httpClient.get("${baseUrl()}/api/v1/conflicts/$conflictId/diff") {
-            tokenProvider()?.let { header("Authorization", "Bearer $it") }
+            tokenProvider()?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
         }.body()
     }
 
     override suspend fun resolveConflict(conflictId: String, request: CoreResolveRequest): Boolean {
         val resp = httpClient.post("${baseUrl()}/api/v1/conflicts/$conflictId/resolve") {
             contentType(ContentType.Application.Json)
-            tokenProvider()?.let { header("Authorization", "Bearer $it") }
+            tokenProvider()?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
             setBody(request)
         }
         return resp.status.isSuccess()
@@ -277,14 +277,14 @@ class SynapseCoreClientImpl(
 
     override suspend fun ignoreConflict(conflictId: String): Boolean {
         val resp = httpClient.post("${baseUrl()}/api/v1/conflicts/$conflictId/ignore") {
-            tokenProvider()?.let { header("Authorization", "Bearer $it") }
+            tokenProvider()?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
         }
         return resp.status.isSuccess()
     }
 
     override suspend fun reopenConflict(conflictId: String): Boolean {
         val resp = httpClient.post("${baseUrl()}/api/v1/conflicts/$conflictId/reopen") {
-            tokenProvider()?.let { header("Authorization", "Bearer $it") }
+            tokenProvider()?.takeIf { it.isNotBlank() }?.let { header("Authorization", "Bearer $it") }
         }
         return resp.status.isSuccess()
     }

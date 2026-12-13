@@ -52,7 +52,7 @@ jobs:
         run: cargo audit
 
   app:
-    name: App (Kotlin) — compile desktop + Android debug
+    name: App builds, tests and Android lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -70,10 +70,10 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Compile shared + desktop (JVM)
-        run: ./gradlew :app:shared:compileKotlinJvm :app:desktopApp:compileKotlin --no-daemon
+      - name: Run JVM tests and build both browser targets
+        run: ./gradlew :core:jvmTest :app:shared:jvmTest :app:desktopApp:test :server:test :app:webApp:build --no-daemon
 
       - uses: ./.github/actions/build-android-engine
 
       - name: Assemble Android debug
-        run: ./gradlew :app:androidApp:assembleDebug -Psynapse.androidEngineDir="$GITHUB_WORKSPACE/jniLibs" --no-daemon
+        run: ./gradlew :app:androidApp:lintRelease :app:androidApp:assembleDebug -Psynapse.androidEngineDir="$GITHUB_WORKSPACE/jniLibs" --no-daemon

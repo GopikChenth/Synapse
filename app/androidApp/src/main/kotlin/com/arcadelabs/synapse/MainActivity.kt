@@ -174,6 +174,12 @@ class MainActivity : ComponentActivity() {
                     ServiceLifecycleState.WaitingForConditions -> true
                     else -> false
                 },
+                engineMessage = when (val current = engineState) {
+                    ServiceLifecycleState.Starting -> "Starting engine…"
+                    ServiceLifecycleState.WaitingForConditions -> "Waiting for sync conditions"
+                    is ServiceLifecycleState.Error -> current.message
+                    else -> null
+                },
                 onEngineRunningChanged = { start ->
                     if (start) {
                         checkAndRequestPermissions()

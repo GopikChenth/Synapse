@@ -1,5 +1,6 @@
 package com.arcadelabs.synapse.features.folders.ui
 
+import com.arcadelabs.synapse.ActiveOperations
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.arcadelabs.synapse.core.network.*
@@ -44,19 +45,11 @@ class FolderViewModel(
     private var cachedConnections: Map<String, DeviceConnection> = emptyMap()
 
     // Track active operations explicitly in a thread-safe map
-    private val activeOperationsMap = mutableMapOf<String, FolderOperation>()
+    private val operations = ActiveOperations<FolderOperation>()
 
-    private fun getActiveOperations(): Map<String, FolderOperation> = synchronized(activeOperationsMap) {
-        activeOperationsMap.toMap()
-    }
-
-    private fun putOperation(op: FolderOperation) = synchronized(activeOperationsMap) {
-        activeOperationsMap[op.folderId] = op
-    }
-
-    private fun removeOperation(folderId: String) = synchronized(activeOperationsMap) {
-        activeOperationsMap.remove(folderId)
-    }
+    private fun getActiveOperations() = operations.snapshot()
+    private fun putOperation(op: FolderOperation) = operations.put(op.folderId, op)
+    private fun removeOperation(folderId: String) = operations.remove(folderId)
 
     private fun commitState(
         resource: AsyncResource<List<Folder>> = _state.value.resource,
@@ -85,6 +78,7 @@ class FolderViewModel(
 
     private fun startPolling() {
         viewModelScope.launch {
+            delay(3000) // loadFolders already issues the initial request.
             while (isActive) {
                 try {
                     val config = apiClient.systemConfig()

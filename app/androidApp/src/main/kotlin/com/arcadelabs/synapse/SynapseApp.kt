@@ -1,6 +1,9 @@
 package com.arcadelabs.synapse
 
 import android.app.Application
+import com.arcadelabs.synapse.core.network.managedApiKey
+import com.arcadelabs.synapse.core.network.usesManagedEngine
+import com.arcadelabs.synapse.core.prefs.PreferencesHelper
 import com.arcadelabs.synapse.core.di.coreDiModule
 import com.arcadelabs.synapse.di.appDiModule
 import org.koin.android.ext.koin.androidContext
@@ -11,7 +14,7 @@ class SynapseApp : Application() {
     override fun onCreate() {
         super.onCreate()
         
-        startKoin {
+        val application = startKoin {
             androidContext(this@SynapseApp)
             modules(
                 coreDiModule, 
@@ -23,5 +26,8 @@ class SynapseApp : Application() {
                 }
             )
         }
+        // Replace the previous fixed credential before either HTTP client is used.
+        val prefs = application.koin.get<PreferencesHelper>()
+        if (prefs.usesManagedEngine(this)) prefs.apiKey = managedApiKey(this)
     }
 }

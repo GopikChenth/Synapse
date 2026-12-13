@@ -19,6 +19,7 @@ data class StatusUiState(
     val engineType: BackendEngineType = BackendEngineType.UNKNOWN,
     val myId: String = "",
     val uptime: Long = 0,
+    val snapshot: SystemStatus? = null,
     val guiAddress: String = "",
     val version: String = ""
 )
@@ -85,6 +86,7 @@ class StatusViewModel(
 
     private fun startPolling() {
         viewModelScope.launch {
+            delay(2000) // loadInitial already requests status and version.
             while (isActive) {
                 var succeeded = false
                 try {
@@ -138,6 +140,7 @@ class StatusViewModel(
                 engineType = engine,
                 myId = systemStatus.myID,
                 uptime = systemStatus.uptime,
+                snapshot = systemStatus,
                 guiAddress = systemStatus.guiAddressUsed,
                 version = version.currentVersion
             )

@@ -27,11 +27,13 @@ dependencies {
 val androidEngineDir = providers.gradleProperty("synapse.androidEngineDir").orNull?.let { file(it) }
 val packagedEngineDir = androidEngineDir ?: file("src/main/jniLibs")
 val verifyPackagedEngine = tasks.register("verifyPackagedEngine") {
+    val directory = packagedEngineDir
+    inputs.files(directory)
     doLast {
         require(listOf("arm64-v8a", "armeabi-v7a", "x86_64").any { abi ->
-            packagedEngineDir.resolve("$abi/libsynapse.so").isFile
+            directory.resolve("$abi/libsynapse.so").isFile
         }) {
-            "Synaptic Core Android engine is missing at $packagedEngineDir. Build it in Synaptic Core and set -Psynapse.androidEngineDir to its jniLibs directory."
+            "Synaptic Core Android engine is missing at $directory. Build it in Synaptic Core and set -Psynapse.androidEngineDir to its jniLibs directory."
         }
     }
 }
@@ -47,8 +49,8 @@ android {
         applicationId = "com.arcadelabs.synapse"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 16
-        versionName = "1.0.16"
+        versionCode = 32
+        versionName = "1.0.32-rc.1"
         ndk {
             abiFilters.addAll(listOf("arm64-v8a", "armeabi-v7a", "x86_64"))
         }
@@ -88,20 +90,23 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            keepDebugSymbols += "**/libsynapse.so"
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
     buildTypes {
+        getByName("debug") {
+            if (providers.gradleProperty("synapse.isolatedDebug").orNull == "true") {
+                applicationIdSuffix = ".verification"
+            }
+        }
         getByName("release") {
             isMinifyEnabled = true
             isShrinkResources = true
-            // Real release key when configured; otherwise debug (local builds keep working,
-            // but debug-signed releases cannot update each other or go on Google Play).
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug").also {
-                logger.warn("Synapse: no release signing key configured — release APK will be DEBUG-signed. See docs/RELEASE_SIGNING.md")
-            }
+            // An unsigned build can be inspected locally, but cannot be published.
+            signingConfig = signingConfigs.findByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -111,14 +116,5 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
-    }
-}
-
-afterEvaluate {
-    tasks.configureEach {
-        if (name.contains("test", ignoreCase = true)) {
-            enabled = false
-            group = null
-        }
     }
 }

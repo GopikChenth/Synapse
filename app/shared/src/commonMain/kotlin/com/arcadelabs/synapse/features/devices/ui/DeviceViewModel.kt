@@ -1,5 +1,6 @@
 package com.arcadelabs.synapse.features.devices.ui
 
+import com.arcadelabs.synapse.ActiveOperations
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -67,19 +68,11 @@ class DeviceViewModel(
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
 
-    private val activeOperationsMap = mutableMapOf<String, DeviceOperation>()
+    private val operations = ActiveOperations<DeviceOperation>()
 
-    private fun getActiveOperations(): Map<String, DeviceOperation> = synchronized(activeOperationsMap) {
-        activeOperationsMap.toMap()
-    }
-
-    private fun putOperation(op: DeviceOperation) = synchronized(activeOperationsMap) {
-        activeOperationsMap[op.deviceId] = op
-    }
-
-    private fun removeOperation(deviceId: String) = synchronized(activeOperationsMap) {
-        activeOperationsMap.remove(deviceId)
-    }
+    private fun getActiveOperations() = operations.snapshot()
+    private fun putOperation(op: DeviceOperation) = operations.put(op.deviceId, op)
+    private fun removeOperation(deviceId: String) = operations.remove(deviceId)
 
     private fun commitState(
         resource: AsyncResource<List<DeviceUiModel>> = _state.value.resource,
@@ -109,7 +102,7 @@ class DeviceViewModel(
 
     init {
         loadInitial()
-        startPolling(::updateDeviceStates)
+        startPolling(::updateDeviceStates, initialDelay = 3000)
         startPolling(::refreshPendingDevices)
     }
 
@@ -150,8 +143,9 @@ class DeviceViewModel(
         }
     }
 
-    private fun startPolling(refresh: suspend () -> Unit) {
+    private fun startPolling(refresh: suspend () -> Unit, initialDelay: Long = 0) {
         viewModelScope.launch {
+            delay(initialDelay)
             while (isActive) {
                 try {
                     refresh()

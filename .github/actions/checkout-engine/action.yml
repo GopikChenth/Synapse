@@ -6,6 +6,6 @@ runs:
     - uses: actions/checkout@v4
       with:
         repository: GopikChenth/Synaptic_Core
-        ref: 8cdf5e270b211e24c15577f9a6187dfcc47854c7
+        ref: 8d0cf38c70562468df1927be9a2f392389d52afd
         path: .build-engine
         persist-credentials: false

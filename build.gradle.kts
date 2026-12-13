@@ -41,3 +41,16 @@ tasks.register<Exec>("buildSynapseCore") {
         }
     }
 }
+
+// Store each target's lock only after its own workspace has been installed.
+tasks.matching { it.name == "kotlinStoreYarnLock" }.configureEach {
+    dependsOn("kotlinNpmInstall")
+}
+tasks.matching { it.name == "kotlinWasmStoreYarnLock" }.configureEach {
+    dependsOn("kotlinWasmNpmInstall")
+}
+
+// Both Yarn processes use the same network mutex and package cache on Windows.
+tasks.matching { it.name == "kotlinWasmNpmInstall" }.configureEach {
+    mustRunAfter("kotlinNpmInstall")
+}

@@ -62,7 +62,7 @@ compose.desktop {
                 appResourcesRootDir.set(windowsEngineResources)
             }
             packageName = "Synapse"
-            packageVersion = "1.0.16"
+            packageVersion = "1.0.32"
             description = "Synapse - Continuous Peer-to-Peer File Synchronization"
             vendor = "ArcadeLabs"
             windows {
@@ -79,14 +79,5 @@ compose.desktop {
 if (stageWindowsEngine != null) {
     tasks.matching { it.name == "prepareAppResources" }.configureEach {
         dependsOn(stageWindowsEngine)
-    }
-}
-
-afterEvaluate {
-    tasks.configureEach {
-        if (name.contains("test", ignoreCase = true)) {
-            enabled = false
-            group = null
-        }
     }
 }

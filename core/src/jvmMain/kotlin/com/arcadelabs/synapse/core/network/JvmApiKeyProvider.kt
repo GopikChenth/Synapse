@@ -6,7 +6,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 private val API_KEY_REGEX = "(?i)<apikey(?:\\s+[^>]*)?>\\s*([^<\\s]+)\\s*</apikey>".toRegex()
-private const val MANAGED_API_KEY = "synapse-managed-api-key-2025"
 
 class JvmApiKeyProvider(
     private val preferencesHelper: PreferencesHelper
@@ -44,7 +43,7 @@ class JvmApiKeyProvider(
         }
 
         // Default fallback for Synapse-managed daemon
-        MANAGED_API_KEY
+        ManagedCredential.key.takeIf { preferencesHelper.apiBaseUrl.trimEnd('/') == "http://127.0.0.1:8384" }
     }
 
     private fun parseApiKey(configFile: File): String? {

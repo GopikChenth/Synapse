@@ -56,7 +56,7 @@ enum class Screen(val title: String) {
     DASHBOARD("Dashboard"),
     FOLDERS("Folders"),
     DEVICES("Devices"),
-    STATUS("Start")
+    ENGINE("Engine")
 }
 
 @Composable
@@ -105,6 +105,7 @@ fun App(
     openUrl: ((String) -> Unit)? = null,
     exitApp: (() -> Unit)? = null,
     isEngineRunning: Boolean = false,
+    engineMessage: String? = null,
     onEngineRunningChanged: ((Boolean) -> Unit)? = null,
     deviceModelName: String = "",
     // True only on platforms whose boot hook honours the "Start on boot" setting (Android).
@@ -254,6 +255,12 @@ fun App(
         pageCount = { Screen.entries.size }
     )
 
+    // A tab press is a direct destination, not a swipe through every intervening page.
+    fun selectTab(screen: Screen) {
+        if (pagerState.settledPage == screen.ordinal && !pagerState.isScrollInProgress) return
+        coroutineScope.launch { pagerState.scrollToPage(screen.ordinal) }
+    }
+
     // Load local device ID when showing the dialog
     LaunchedEffect(isShowDeviceIdDialogOpen) {
         if (isShowDeviceIdDialogOpen) {
@@ -389,15 +396,11 @@ fun App(
                                     Screen.DASHBOARD -> if (selected) SynapseIcons.HomeFilled else SynapseIcons.Home
                                     Screen.FOLDERS -> if (selected) SynapseIcons.FolderFilled else SynapseIcons.Folder
                                     Screen.DEVICES -> if (selected) SynapseIcons.DevicesFilled else SynapseIcons.Devices
-                                    Screen.STATUS -> SynapseIcons.PlayArrow
+                                    Screen.ENGINE -> SynapseIcons.Power
                                 }
                                 NavigationBarItem(
                                     selected = selected,
-                                    onClick = {
-                                        coroutineScope.launch {
-                                            pagerState.animateScrollToPage(screen.ordinal)
-                                        }
-                                    },
+                                    onClick = { selectTab(screen) },
                                     icon = { Icon(icon, contentDescription = null) },
                                     label = { Text(screen.title) }
                                 )
@@ -441,6 +444,7 @@ fun App(
                 ) { paddingValues ->
                     HorizontalPager(
                         state = pagerState,
+                        beyondViewportPageCount = 1,
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(paddingValues)
@@ -448,6 +452,7 @@ fun App(
                         val screen = Screen.entries[pageIndex]
                         when (screen) {
                             Screen.DASHBOARD -> MobileDashboardScreen(
+                                active = pagerState.settledPage == Screen.DASHBOARD.ordinal,
                                 onAddFolderClick = { isCreateFolderDialogOpen = true },
                                 onAddDeviceClick = {
                                     prefilledDeviceId = ""
@@ -457,16 +462,8 @@ fun App(
                                 onShowDeviceIdClick = { isShowDeviceIdDialogOpen = true },
                                 onRecentChangesClick = { isRecentChangesPageOpen = true },
                                 onSettingsClick = { isSettingsPageOpen = true },
-                                onNavigateToFolders = {
-                                    coroutineScope.launch {
-                                        pagerState.animateScrollToPage(Screen.FOLDERS.ordinal)
-                                    }
-                                },
-                                onNavigateToDevices = {
-                                    coroutineScope.launch {
-                                        pagerState.animateScrollToPage(Screen.DEVICES.ordinal)
-                                    }
-                                },
+                                onNavigateToFolders = { selectTab(Screen.FOLDERS) },
+                                onNavigateToDevices = { selectTab(Screen.DEVICES) },
                                 onOpenQuarantineClick = { isQuarantineDialogOpen = true }
                             )
                             Screen.FOLDERS -> FoldersScreen(
@@ -488,7 +485,13 @@ fun App(
                                     isEditDeviceDialogOpen = true
                                 }
                             )
-                            Screen.STATUS -> StatusScreen(isEngineRunning, onEngineRunningChanged)
+                            Screen.ENGINE -> StatusScreen(
+                                isRunning = isEngineRunning,
+                                onRunningChanged = onEngineRunningChanged,
+                                engineMessage = engineMessage,
+                                preferences = preferencesHelper,
+                                supportsStartOnBoot = supportsStartOnBoot
+                            )
                         }
                     }
                 }

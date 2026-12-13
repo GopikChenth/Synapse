@@ -42,7 +42,6 @@ class EngineRunnable(
                         binary.absolutePath,
                         "-H", context.filesDir.absolutePath,
                         "-p", "8384",
-                        "--token", "synapse-managed-api-key-2025",
                         "--device-name", android.os.Build.MODEL,
                         "run"
                     )
@@ -62,7 +61,7 @@ class EngineRunnable(
             env["HOME"] = context.filesDir.absolutePath
             env["STHOMEDIR"] = context.filesDir.absolutePath
             env["SYNAPSE_HOME"] = context.filesDir.absolutePath
-            env["SYNAPSE_TOKEN"] = "synapse-managed-api-key-2025"
+            if (isSynapseCore) env["SYNAPSE_TOKEN"] = com.arcadelabs.synapse.core.network.managedApiKey(context)
             env["STMONITORED"] = "1"
             env["STNOUPGRADE"] = "1"
             env["SQLITE_TMPDIR"] = context.cacheDir.absolutePath

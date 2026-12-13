@@ -24,12 +24,14 @@ import org.koin.compose.viewmodel.koinViewModel
 import org.koin.compose.koinInject
 import com.arcadelabs.synapse.core.network.SynapseApiClient
 import com.arcadelabs.synapse.core.domain.models.FolderDbStatus
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 
 @Composable
 fun MobileDashboardScreen(
+    active: Boolean,
     onAddFolderClick: () -> Unit,
     onAddDeviceClick: () -> Unit,
     onShowDeviceIdClick: () -> Unit,
@@ -47,9 +49,9 @@ fun MobileDashboardScreen(
     val devices by deviceViewModel.devices.collectAsState()
     val statusState by statusViewModel.statusState.collectAsState()
     
-    var totalLocalBytes by remember { mutableStateOf(0L) }
-    var syncActivityCount by remember { mutableStateOf(0) }
-    var syncConflictsCount by remember { mutableStateOf(0L) }
+    var totalLocalBytes by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0L) }
+    var syncActivityCount by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+    var syncConflictsCount by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0L) }
     
     val clipboardManager = LocalClipboardManager.current
     var showCopyFeedback by remember { mutableStateOf(false) }
@@ -63,23 +65,18 @@ fun MobileDashboardScreen(
         }
     }
 
-    // Refresh folders and devices immediately when Synapse starts running
-    LaunchedEffect(statusState.isRunning) {
-        if (statusState.isRunning) {
-            folderViewModel.loadFolders()
-            deviceViewModel.loadInitial()
-        }
-    }
-
-    // Poll stats details periodically when the dashboard is visible
-    LaunchedEffect(folders) {
-        if (folders.isNotEmpty()) {
+    // Folder and device view models already poll. Only fetch dashboard details
+    // for the settled tab, and only restart when the set of folder IDs changes.
+    val folderIds = remember(folders) { folders.map { it.id } }
+    LaunchedEffect(active, statusState.isRunning, folderIds) {
+        if (folderIds.isEmpty()) totalLocalBytes = 0L
+        if (active && statusState.isRunning && folderIds.isNotEmpty()) {
             while (true) {
                 try {
                     val dbStatuses: List<FolderDbStatus?> = coroutineScope {
-                        val deferreds = folders.map { folder ->
-                            async {
-                                try { apiClient.dbStatus(folder.id) } catch (_: Exception) { null }
+                        val deferreds = folderIds.map { id ->
+                            async(Dispatchers.Default) {
+                                try { apiClient.dbStatus(id) } catch (_: Exception) { null }
                             }
                         }
                         deferreds.awaitAll()
