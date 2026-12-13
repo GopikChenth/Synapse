@@ -372,7 +372,10 @@ internal class SynapseApiClientImpl(
         }
         val key = getOrResolveApiKey()
         val peers = coreClient.getDevices().associateBy { it.deviceId.normalizeDeviceId() }
-        val shared = folder.devices.mapNotNull { peers[it.deviceID.normalizeDeviceId()]?.deviceId }
+        val shared = folder.devices.map {
+            peers[it.deviceID.normalizeDeviceId()]?.deviceId
+                ?: throw SynapseApiException("A selected device is no longer paired. Refresh devices and try again.")
+        }.distinct()
         val response = client.post("$baseUrl/api/v1/folders") {
             authHeaders(key)
             contentType(ContentType.Application.Json)
@@ -746,27 +749,19 @@ internal class SynapseApiClientImpl(
 
     override suspend fun getPendingFolders(): Map<String, PendingFolderOffer> {
         val key = getOrResolveApiKey()
-        return try {
-            val corePending = coreClient.getPendingFolders()
-            if (corePending.isNotEmpty()) {
-                corePending.groupBy { it.folderId }.mapValues { (_, offers) ->
-                    PendingFolderOffer(offeredBy = offers.associate { offer ->
-                        offer.deviceId to PendingFolder(label = offer.folderLabel, time = offer.offeredAt.toString())
-                    })
-                }
-            } else {
-                client.get("$baseUrl/rest/cluster/pending/folders") {
-                    authHeaders(key)
-                }.body()
-            }
+        val corePending = try {
+            coreClient.getPendingFolders()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
-            try {
-                client.get("$baseUrl/rest/cluster/pending/folders") {
-                    authHeaders(key)
-                }.body()
-            } catch (_: Exception) {
-                emptyMap()
-            }
+            return client.get("$baseUrl/rest/cluster/pending/folders") {
+                authHeaders(key)
+            }.body()
+        }
+        return corePending.groupBy { it.folderId }.mapValues { (_, offers) ->
+            PendingFolderOffer(offeredBy = offers.associate { offer ->
+                offer.deviceId to PendingFolder(label = offer.folderLabel, time = offer.offeredAt.toString())
+            })
         }
     }
 

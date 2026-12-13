@@ -80,4 +80,8 @@ if (stageWindowsEngine != null) {
     tasks.matching { it.name == "prepareAppResources" }.configureEach {
         dependsOn(stageWindowsEngine)
     }
+    // Compose can reuse a distribution when only the bundled daemon changes.
+    tasks.matching { it.name == "createDistributable" || it.name == "createReleaseDistributable" }.configureEach {
+        inputs.files(stageWindowsEngine).withPropertyName("windowsEngine")
+    }
 }

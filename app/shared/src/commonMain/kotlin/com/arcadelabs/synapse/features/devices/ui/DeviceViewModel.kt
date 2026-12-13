@@ -104,6 +104,12 @@ class DeviceViewModel(
         loadInitial()
         startPolling(::updateDeviceStates, initialDelay = 3000)
         startPolling(::refreshPendingDevices)
+        // A slow configuration or connections request must not hide invitations.
+        startPolling(::refreshPendingFolders)
+    }
+
+    private suspend fun refreshPendingFolders() {
+        commitState(pendingFolders = apiClient.getPendingFolders())
     }
 
     private fun mapExceptionToUserMessage(e: Exception, defaultMsg: String): String {
@@ -173,12 +179,10 @@ class DeviceViewModel(
         val configDeferred = async { apiClient.systemConfig() }
         val connectionsDeferred = async { apiClient.systemConnections() }
         val statusDeferred = async { runCatching { apiClient.systemStatus() }.getOrNull() }
-        val pendingFoldersDeferred = async { runCatching { apiClient.getPendingFolders() }.getOrNull() }
 
         val config = configDeferred.await()
         val connectionsResp = connectionsDeferred.await()
         val status = statusDeferred.await()
-        val pendingFolders = pendingFoldersDeferred.await()
 
         val connections = connectionsResp.connections
 
@@ -213,8 +217,7 @@ class DeviceViewModel(
         commitState(
             resource = res,
             myId = status?.myID ?: _state.value.myId,
-            folders = config.folders,
-            pendingFolders = pendingFolders ?: emptyMap()
+            folders = config.folders
         )
     }
 
@@ -358,12 +361,12 @@ class DeviceViewModel(
         if (!apiClient.acceptPendingFolder(folderId, deviceId, localPath)) {
             throw SynapseApiException("Could not accept the folder. Check the local path and try again.")
         }
-        updateDeviceStates()
+        refreshPendingFolders()
     }
 
     suspend fun dismissPendingFolder(folderId: String, deviceId: String, label: String, time: String) {
         apiClient.dismissPendingFolder(folderId, deviceId, label, time)
-        updateDeviceStates()
+        refreshPendingFolders()
     }
 
     fun deleteDevice(deviceId: String) {

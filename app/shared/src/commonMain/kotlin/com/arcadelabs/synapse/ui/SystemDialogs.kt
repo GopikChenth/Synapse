@@ -162,7 +162,7 @@ fun FolderOfferDialog(
             ) { Text("Accept") }
         },
         dismissButton = {
-            TextButton(enabled = !busy, onClick = { submit(onDismiss) }) { Text("Dismiss") }
+            TextButton(enabled = !busy, onClick = { submit(onDismiss) }) { Text("Decline") }
         }
     )
 }
