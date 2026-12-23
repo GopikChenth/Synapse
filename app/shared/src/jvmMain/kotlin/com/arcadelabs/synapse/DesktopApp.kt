@@ -423,8 +423,18 @@ fun DesktopApp(
 
             // Incoming pairing request
             val pendingDevices by deviceViewModel.pendingDevices.collectAsState()
-            if (pendingDevices.isNotEmpty() && !isAddDeviceDialogOpen && currentScreen != DesktopScreen.SETTINGS) {
-                val (pendingId, pendingDevice) = pendingDevices.entries.first()
+            // Only suppress invitations explicitly opened for review, even on Settings.
+            var reviewed by remember { mutableStateOf(emptySet<Pair<String, String>>()) }
+            LaunchedEffect(currentScreen, pendingDevices) {
+                reviewed = if (currentScreen == DesktopScreen.SETTINGS) {
+                    reviewed.filterTo(mutableSetOf()) { (id, time) -> pendingDevices[id]?.time == time }
+                } else emptySet()
+            }
+            val invitation = pendingDevices.entries.firstOrNull { (id, device) ->
+                (id to device.time) !in reviewed
+            }
+            if (invitation != null && !isAddDeviceDialogOpen) {
+                val (pendingId, pendingDevice) = invitation
                 PairingRequestDialog(
                     deviceName = pendingDevice.name,
                     deviceId = pendingId,
@@ -436,7 +446,10 @@ fun DesktopApp(
                         isAddDeviceDialogOpen = true
                     },
                     onDismiss = { deviceViewModel.dismissPendingDevice(pendingId) },
-                    onReviewInSettings = { currentScreen = DesktopScreen.SETTINGS }
+                    onReviewInSettings = {
+                        reviewed = reviewed + (pendingId to pendingDevice.time)
+                        currentScreen = DesktopScreen.SETTINGS
+                    }
                 )
             }
 

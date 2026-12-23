@@ -475,6 +475,7 @@ fun App(
                                 openFolder = openFolder
                             )
                             Screen.DEVICES -> DevicesScreen(
+                                viewModel = deviceViewModel,
                                 onAddDeviceClick = { id, name ->
                                     prefilledDeviceId = id
                                     prefilledDeviceName = name

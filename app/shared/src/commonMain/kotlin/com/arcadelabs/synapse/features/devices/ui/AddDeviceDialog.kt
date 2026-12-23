@@ -19,7 +19,7 @@ import com.arcadelabs.synapse.core.designsystem.DevicesIcon
 import com.arcadelabs.synapse.core.designsystem.FolderIcon
 import com.arcadelabs.synapse.core.designsystem.QrCodeIcon
 import org.koin.compose.viewmodel.koinViewModel
-import com.arcadelabs.synapse.core.domain.models.parseDeviceQr
+import com.arcadelabs.synapse.core.domain.models.pairingDiscoveryAddress
 import com.arcadelabs.synapse.core.domain.models.parseDeviceQrDetails
 import com.arcadelabs.synapse.SynapseBackHandler
 
@@ -39,6 +39,16 @@ fun AddDeviceDialog(
     var deviceId by remember { mutableStateOf(prefilledDeviceId) }
     var deviceName by remember { mutableStateOf(prefilledDeviceName) }
     var deviceAddresses by remember { mutableStateOf("dynamic") }
+    var qrAddress by remember { mutableStateOf<String?>(null) }
+    fun applyQr(raw: String) {
+        val (id, name) = raw.parseDeviceQrDetails()
+        deviceId = id
+        if (name.isNotEmpty()) deviceName = name
+        if (deviceAddresses == "dynamic" || deviceAddresses == qrAddress) {
+            qrAddress = raw.pairingDiscoveryAddress()
+            deviceAddresses = qrAddress ?: "dynamic"
+        }
+    }
     val selectedFolders = remember { mutableStateListOf<String>() }
     var isIntroducer by remember { mutableStateOf(false) }
     var isPaused by remember { mutableStateOf(false) }
@@ -100,13 +110,11 @@ fun AddDeviceDialog(
                 OutlinedTextField(
                     value = deviceId,
                     onValueChange = { input ->
-                        if (input.startsWith("syncthing://", ignoreCase = true)) {
-                            val (parsedId, parsedName) = input.parseDeviceQrDetails()
-                            deviceId = parsedId
-                            if (parsedName.isNotEmpty()) {
-                                deviceName = parsedName
-                            }
+                        if (input.trim().startsWith("syncthing://", ignoreCase = true)) {
+                            applyQr(input)
                         } else {
+                            if (deviceAddresses == qrAddress) deviceAddresses = "dynamic"
+                            qrAddress = null
                             deviceId = input
                         }
                     },
@@ -116,13 +124,7 @@ fun AddDeviceDialog(
                     trailingIcon = {
                         if (scanQrCode != null) {
                             IconButton(onClick = {
-                                scanQrCode.invoke { scannedId ->
-                                    val (parsedId, parsedName) = scannedId.parseDeviceQrDetails()
-                                    deviceId = parsedId
-                                    if (parsedName.isNotEmpty()) {
-                                        deviceName = parsedName
-                                    }
-                                }
+                                scanQrCode.invoke(::applyQr)
                             }) {
                                 Icon(
                                     imageVector = QrCodeIcon,

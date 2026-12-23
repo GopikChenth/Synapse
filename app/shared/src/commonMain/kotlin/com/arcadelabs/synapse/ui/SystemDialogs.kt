@@ -41,8 +41,8 @@ fun PairingRequestSentDialog(onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(SynapseIcons.Devices, contentDescription = null) },
-        title = { Text("Pairing request sent") },
-        text = { Text("Open Synapse on the other device and accept the request. Keep both devices on the same local network.") },
+        title = { Text("Waiting for pairing") },
+        text = { Text("Keep Synapse open on both devices on the same local network. If no request appears, scan the other device’s QR code or enter its pairing address in Addresses.") },
         confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } }
     )
 }

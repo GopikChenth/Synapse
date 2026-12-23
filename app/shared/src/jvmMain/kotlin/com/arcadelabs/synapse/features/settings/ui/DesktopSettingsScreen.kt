@@ -33,6 +33,18 @@ import kotlinx.serialization.json.JsonElement
 import org.koin.compose.viewmodel.koinViewModel
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
+import java.net.Inet4Address
+import java.net.NetworkInterface
+
+private fun pairingLanIp(): String? = runCatching {
+    NetworkInterface.getNetworkInterfaces().asSequence()
+        .filter { it.isUp && !it.isLoopback && !it.isPointToPoint && !it.isVirtual }
+        .flatMap { it.inetAddresses.asSequence() }
+        .filterIsInstance<Inet4Address>()
+        .filter { it.isSiteLocalAddress }
+        .map { it.hostAddress }
+        .distinct().singleOrNull()
+}.getOrNull()
 
 @Composable
 fun DesktopSettingsScreen(
@@ -133,18 +145,21 @@ fun DesktopSettingsScreen(
                 title = "This device",
                 subtitle = "Other devices need this ID to connect and share folders with you."
             ) {
+                val lanIp = remember(state.deviceId, state.isLegacyEngine) {
+                    if (!state.isLegacyEngine && state.deviceId.isNotEmpty()) pairingLanIp() else null
+                }
                 Row(
                     modifier = SettingsContentPadding.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (state.deviceId.isNotEmpty()) {
                         val deviceName = state.deviceName.ifBlank { DesktopDaemonManager.localDeviceName }
-                        val qrText = deviceQrPayload(state.deviceId, deviceName)
+                        val qrText = deviceQrPayload(state.deviceId, deviceName, lanIp)
                         // QR codes need fixed dark-on-white to scan reliably.
                         Surface(color = Color.White, shape = MaterialTheme.shapes.small) {
                             DesktopQrCodeView(
                                 text = qrText,
-                                modifier = Modifier.size(120.dp).padding(8.dp)
+                                modifier = Modifier.size(156.dp).padding(12.dp)
                             )
                         }
                         Spacer(modifier = Modifier.width(16.dp))
@@ -168,6 +183,11 @@ fun DesktopSettingsScreen(
                                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                                 )
+                            }
+                        }
+                        if (lanIp != null) {
+                            SelectionContainer {
+                                Text("Pairing address  udp://$lanIp:21027", style = MaterialTheme.typography.bodySmall)
                             }
                         }
                         Spacer(modifier = Modifier.height(8.dp))

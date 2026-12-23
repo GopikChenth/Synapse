@@ -52,7 +52,8 @@ data class CoreDevice(
     @SerialName("is_trusted") val isTrusted: Boolean = false,
     @SerialName("introducer") val introducer: Boolean = false,
     @SerialName("cert_name") val certName: String? = null,
-    @SerialName("created_at") val createdAt: Long = 0
+    @SerialName("created_at") val createdAt: Long = 0,
+    @SerialName("online") val online: Boolean? = null
 )
 
 @Serializable

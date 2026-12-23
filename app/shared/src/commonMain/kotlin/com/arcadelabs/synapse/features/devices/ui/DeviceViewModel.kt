@@ -32,6 +32,10 @@ data class DeviceUiModel(
     val sharedFolders: List<String> = emptyList()
 )
 
+// Both values come from this refresh. An explicit disconnect overrides the device snapshot.
+internal fun Device.isConnected(connection: DeviceConnection?): Boolean =
+    !paused && (connection?.connected ?: online ?: false)
+
 class DeviceViewModel(
     private val apiClient: SynapseApiClient
 ) : ViewModel() {
@@ -176,7 +180,18 @@ class DeviceViewModel(
     }
 
     private suspend fun updateDeviceStates() = coroutineScope {
-        val configDeferred = async { apiClient.systemConfig() }
+        val configDeferred = async {
+            try {
+                apiClient.systemConfig()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // A failed folder or share lookup must not hide paired devices.
+                com.arcadelabs.synapse.core.domain.models.EngineConfig(
+                    devices = apiClient.pairedDevices(), folders = _state.value.folders
+                )
+            }
+        }
         val connectionsDeferred = async { apiClient.systemConnections() }
         val statusDeferred = async { runCatching { apiClient.systemStatus() }.getOrNull() }
 
@@ -184,15 +199,15 @@ class DeviceViewModel(
         val connectionsResp = connectionsDeferred.await()
         val status = statusDeferred.await()
 
-        val connections = connectionsResp.connections
+        val connections = connectionsResp.connections.mapKeys { it.key.normalizeDeviceId() }
 
         val localId = status?.myID.orEmpty().ifBlank { _state.value.myId }.normalizeDeviceId()
         val uiDevices = config.devices
             .filterNot { it.deviceID.normalizeDeviceId() == localId }
             .distinctBy { it.deviceID.normalizeDeviceId() }
             .map { device ->
-                val conn = connections[device.deviceID]
                 val deviceNormId = device.deviceID.normalizeDeviceId()
+                val conn = connections[deviceNormId]
                 val sharedFolders = config.folders.filter { folder ->
                     folder.devices.any { it.deviceID.normalizeDeviceId() == deviceNormId }
                 }.map { it.label.ifEmpty { it.id } }
@@ -202,7 +217,7 @@ class DeviceViewModel(
                     name = device.name,
                     addresses = device.addresses,
                     paused = device.paused,
-                    connected = conn?.connected ?: false,
+                    connected = device.isConnected(conn),
                     addressConnected = conn?.address ?: "",
                     clientVersion = conn?.clientVersion ?: "",
                     connectionType = conn?.type ?: "",

@@ -41,6 +41,8 @@ interface SynapseApiClient {
      */
     suspend fun systemConfig(): EngineConfig
 
+    suspend fun pairedDevices(): List<Device> = systemConfig().devices
+
     /**
      * Retrieves the raw JSON configuration as a string.
      */
@@ -308,6 +310,14 @@ internal class SynapseApiClientImpl(
         }.body()
     }
 
+    override suspend fun pairedDevices(): List<Device> {
+        getOrResolveApiKey()
+        return coreClient.getDevices().map {
+            Device(it.deviceId, it.name, it.addresses, it.isPaused, it.introducer,
+                untrusted = !it.isTrusted, online = it.online)
+        }
+    }
+
     override suspend fun systemConfig(): EngineConfig {
         val key = getOrResolveApiKey()
         val response = client.get("$baseUrl/rest/system/config") {
@@ -316,7 +326,7 @@ internal class SynapseApiClientImpl(
         if (response.status != HttpStatusCode.NotFound) return response.body()
 
         return coroutineScope {
-            val devices = async { coreClient.getDevices() }
+            val devices = async { pairedDevices() }
             val folders = coreClient.getFolders().map { folder ->
                 async {
                     val folderId = folder.folderId.encodeURLPathPart()
@@ -340,9 +350,7 @@ internal class SynapseApiClientImpl(
                     )
                 }
             }.awaitAll()
-            EngineConfig(folders = folders, devices = devices.await().map {
-                Device(it.deviceId, it.name, it.addresses, it.isPaused, it.introducer, untrusted = !it.isTrusted)
-            })
+            EngineConfig(folders = folders, devices = devices.await())
         }
     }
 
@@ -442,12 +450,13 @@ internal class SynapseApiClientImpl(
             }
             coreClient.getDevices().findPeer() ?: throw SynapseApiException("The paired device was not found.")
         }
+        // UDP discovery hints are for invitations only. Keep the confirmed sync endpoint.
+        val syncAddresses = device.addresses.filterNot { it.startsWith("udp://") }
         val updated = existing.copy(
             name = device.name.ifBlank { existing.name },
-            addresses = if (device.addresses.isEmpty() || device.addresses == listOf("dynamic")) {
+            addresses = if (syncAddresses.isEmpty() || syncAddresses == listOf("dynamic")) {
                 existing.addresses
-            } else device.addresses,
-            isPaused = device.paused,
+            } else syncAddresses,
             introducer = device.introducer
         )
         if (updated != existing) {
@@ -457,6 +466,9 @@ internal class SynapseApiClientImpl(
                 setBody(updated)
             }
             if (!response.status.isSuccess()) throw SynapseApiException("Could not save device settings.")
+        }
+        if (existing.isPaused != device.paused) {
+            changePause(existing.deviceId, device.paused, folder = false)
         }
         for (folder in systemConfig().folders) {
             val shouldShare = folder.id in sharedFolderIds
@@ -562,32 +574,37 @@ internal class SynapseApiClientImpl(
         }
     }
 
-    override suspend fun pauseDevice(deviceId: String): HttpResponse {
+    override suspend fun pauseDevice(deviceId: String) = changePause(deviceId, true, folder = false)
+
+    override suspend fun resumeDevice(deviceId: String) = changePause(deviceId, false, folder = false)
+
+    override suspend fun setFolderPaused(folderId: String, paused: Boolean) =
+        changePause(folderId, paused, folder = true)
+
+    private suspend fun changePause(id: String, paused: Boolean, folder: Boolean): HttpResponse {
         val key = getOrResolveApiKey()
-        return client.post("$baseUrl/rest/system/pause") {
-            authHeaders(key)
-            parameter("device", deviceId)
+        val action = if (paused) "pause" else "resume"
+        val resource = if (folder) "folders" else "devices"
+        val pathId = id.encodeURLPathPart()
+        val response = when {
+            systemVersion().isSynapseCore() ->
+                client.post("$baseUrl/api/v1/$resource/$pathId/$action") { authHeaders(key) }
+            folder -> client.patch("$baseUrl/rest/config/folders/$pathId") {
+                authHeaders(key)
+                contentType(ContentType.Application.Json)
+                setBody(buildJsonObject { put("paused", paused) }.toString())
+            }
+            else -> client.post("$baseUrl/rest/system/$action") {
+                authHeaders(key)
+                parameter("device", id)
+            }
         }
+        if (!response.status.isSuccess()) {
+            throw SynapseApiException("Could not $action ${resource.dropLast(1)} (HTTP ${response.status.value})")
+        }
+        return response
     }
 
-    override suspend fun resumeDevice(deviceId: String): HttpResponse {
-        val key = getOrResolveApiKey()
-        return client.post("$baseUrl/rest/system/resume") {
-            authHeaders(key)
-            parameter("device", deviceId)
-        }
-    }
-
-    override suspend fun setFolderPaused(folderId: String, paused: Boolean): HttpResponse {
-        val key = getOrResolveApiKey()
-        val body = buildJsonObject { put("paused", paused) }.toString()
-        return client.patch("$baseUrl/rest/config/folders/$folderId") {
-            authHeaders(key)
-            contentType(ContentType.Application.Json)
-            setBody(body)
-        }
-    }
-    
     override suspend fun restart(): HttpResponse {
         val key = getOrResolveApiKey()
         return client.post("$baseUrl/rest/system/restart") {

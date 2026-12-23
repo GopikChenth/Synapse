@@ -458,14 +458,8 @@ fun FoldersCardSection(
             ) {
                 Button(
                     onClick = {
-                        coroutineScope.launch {
-                            try {
-                                val targetPaused = !allPaused
-                                // PATCH each folder with setFolderPaused (persists immediately, no restart needed)
-                                folders.forEach { f ->
-                                    apiClient.setFolderPaused(f.id, targetPaused)
-                                }
-                            } catch (_: Exception) {}
+                        folders.filter { it.paused == allPaused }.forEach {
+                            folderViewModel.pauseFolder(it.id, !allPaused)
                         }
                     },
                     modifier = Modifier.weight(1f)
@@ -944,7 +938,6 @@ fun RemoteDevicesSection(
         }
     }
     val allPaused = remoteDevices.isNotEmpty() && remoteDevices.all { it.paused }
-    val coroutineScope = rememberCoroutineScope()
     var deviceToDelete by remember { mutableStateOf<DeviceUiModel?>(null) }
 
     // Live connection details (address / connection type) for the expanded device
@@ -1106,14 +1099,8 @@ fun RemoteDevicesSection(
             ) {
                 Button(
                     onClick = {
-                        coroutineScope.launch {
-                            try {
-                                val current = apiClient.systemConfig()
-                                val updated = current.devices.map {
-                                    if (it.deviceID.normalizeDeviceId() != myId.normalizeDeviceId()) it.copy(paused = !allPaused) else it
-                                }
-                                apiClient.updateSystemConfig(current.copy(devices = updated))
-                            } catch (_: Exception) {}
+                        remoteDevices.filter { it.paused == allPaused }.forEach {
+                            deviceViewModel.toggleDevicePause(it.id, it.paused)
                         }
                     },
                     modifier = Modifier.weight(1f)

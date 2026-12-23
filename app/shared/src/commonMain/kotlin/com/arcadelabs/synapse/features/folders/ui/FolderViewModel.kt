@@ -260,7 +260,10 @@ class FolderViewModel(
             try {
                 apiClient.setFolderPaused(folderId, paused)
                 removeOperation(folderId)
-                commitState(resource = AsyncResource.Success(optimisticList))
+                // Other folders may also have completed during Pause All.
+                commitState(resource = AsyncResource.Success(_state.value.folders.map {
+                    if (it.id == folderId) it.copy(paused = paused) else it
+                }))
             } catch (e: Exception) {
                 removeOperation(folderId)
                 val errMsg = e.message ?: "Failed to update folder"

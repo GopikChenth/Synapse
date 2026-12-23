@@ -13,7 +13,8 @@ data class Device(
     @SerialName("paused") val paused: Boolean = false,
     @SerialName("introducer") val introducer: Boolean = false,
     @SerialName("autoAcceptFolders") val autoAcceptFolders: Boolean = false,
-    @SerialName("untrusted") val untrusted: Boolean = false
+    @SerialName("untrusted") val untrusted: Boolean = false,
+    @kotlinx.serialization.Transient val online: Boolean? = null
 )
 
 fun String.normalizeDeviceId(): String {
@@ -29,9 +30,34 @@ fun String.formatDeviceId(): String = normalizeDeviceId().chunked(7).joinToStrin
 
 private const val DEVICE_QR_PREFIX = "syncthing://"
 
-fun deviceQrPayload(deviceId: String, deviceName: String): String =
-    if (deviceName.isBlank()) deviceId
-    else "$DEVICE_QR_PREFIX$deviceId?name=${deviceName.encodeURLParameter()}"
+fun deviceQrPayload(deviceId: String, deviceName: String, lanIp: String? = null): String {
+    val query = buildList {
+        if (deviceName.isNotBlank()) add("name=${deviceName.encodeURLParameter()}")
+        if (lanIp != null && lanIp.isPairingLanIp()) add("lan=$lanIp")
+    }
+    return if (query.isEmpty()) deviceId else "$DEVICE_QR_PREFIX$deviceId?${query.joinToString("&")}"
+}
+
+// The hint is only for signed discovery. Never take a port, URL or host name from a QR code.
+private fun String.isPairingLanIp(): Boolean {
+    val parts = split('.')
+    if (parts.size != 4) return false
+    val octets = parts.map {
+        val n = it.toIntOrNull() ?: return false
+        if (n !in 0..255 || it != n.toString()) return false
+        n
+    }
+    return octets.last() in 1..254 && (octets[0] == 10 ||
+        (octets[0] == 172 && octets[1] in 16..31) ||
+        (octets[0] == 192 && octets[1] == 168))
+}
+
+fun String.pairingDiscoveryAddress(): String? {
+    if (!trim().startsWith(DEVICE_QR_PREFIX, ignoreCase = true)) return null
+    val ip = trim().substringAfter('?', "").split('&')
+        .singleOrNull { it.startsWith("lan=") }?.removePrefix("lan=") ?: return null
+    return if (ip.isPairingLanIp()) "udp://$ip:21027" else null
+}
 
 fun String.parseDeviceQr(): String = parseDeviceQrDetails().first
 
