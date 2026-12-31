@@ -453,6 +453,7 @@ jobs:
           ${CUSTOM_NOTES}
 
           ### Changes in this candidate
+          * Restored files now request confirmation and retry delivery after reconnecting.
           * Review deletions and writes together, expand the affected files and confirm once per folder.
           * Synaptic Core verifies outdated prompts against file history and preserves distinct versions for review.
           * The dashboard reuses recent totals and shows a compact Quarantine badge on Windows.
