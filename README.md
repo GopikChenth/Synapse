@@ -29,11 +29,29 @@ adb devices
 adb install -r "C:\path\to\Synapse.apk"
 ```
 
-1. Open Synapse on both devices. On Android, tap **Start** to start the engine.
+1. Open Synapse on both devices. On Android, start the engine from **Engine**.
 2. Add the other device by its device ID and approve the pairing request on the receiver. On Windows, open **Settings > Received pairing requests** if you miss the prompt.
 3. Share a folder with the paired device. Accept the folder invitation on the receiver and select its destination.
 
-Open **Dashboard > Quarantine** to review conflicts. If one device edited a file and another deleted it, choose **Keep file** or **Accept deletion**. To restore a recoverable deletion, open **Recently deleted** in Quarantine and select **Undo**. Use updated builds on both devices for deletion replay.
+Open **Dashboard > Quarantine** or the warning icon beside **This Device** on Windows. The badge counts pending files once, even when several versions need review.
+
+- Expand **Deletions** or **Writes** with **Show files**. Choose one action per group, or leave either group on **Decide later**. **Select all · preserve every copy** keeps edited files and saves competing writes in Quarantine.
+- Choose **Review** and confirm once for the folder. The choices cover the pending files shown when you opened or refreshed Quarantine, including older unresolved files. Later arrivals, changed files and competing versions need another review. Only write choices can become a folder default.
+- **Accept all deletions** can remove edited files from paired devices. To undo a recoverable deletion, expand **Recently deleted** and select **Undo**. Use updated builds on both devices for deletion replay.
+
+### When a pairing invitation does not arrive
+
+Keep both apps open for three minutes. Try scanning the receiving device’s QR code on the same Wi-Fi. A queued request still needs to reach the receiver.
+
+On Windows, use **Settings > Local network access > Check again**. On first launch, Synapse also checks the installed engine. **Allow Local Network Access** requests administrator approval for an inbound rule limited to this engine, private networks, local subnets and UDP ports 21027 and 9190. Synapse leaves other firewall rules and profile policies alone. To revoke the rule, remove **Synapse Core - LAN pairing and sync** from Windows Firewall inbound rules.
+
+For an opt-in installation, extract the matching Setup Tools ZIP alongside the MSI and run the following from PowerShell, substituting the downloaded MSI name. Omitting the switch installs only the application.
+
+```powershell
+.\Install-Synapse.ps1 -Msi .\Synapse-Setup-VERSION.msi -AllowLocalNetworkAccess
+```
+
+If network policy prevents direct invitations, enter the same trusted [Synaptic Core pairing relay](https://github.com/GopikChenth/Synaptic_Core#readme) HTTPS base URL in **Settings > Pairing relay** on both devices, save and restart both engines. On Windows exit from the tray and reopen. On Android stop and start the engine. The operator can see device IDs and names. This relay delivers invitations and approvals. File sync still needs a working data connection.
 
 ## Architecture & Workflow
 

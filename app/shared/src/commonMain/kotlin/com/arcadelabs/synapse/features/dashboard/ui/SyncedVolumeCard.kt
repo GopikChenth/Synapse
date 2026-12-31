@@ -1,8 +1,5 @@
 package com.arcadelabs.synapse.features.dashboard.ui
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -16,16 +13,6 @@ fun SyncedVolumeCard(
     totalLocalBytes: Long,
     modifier: Modifier = Modifier
 ) {
-    var targetBytes by remember { mutableStateOf(0f) }
-    LaunchedEffect(totalLocalBytes) {
-        targetBytes = totalLocalBytes.toFloat()
-    }
-    
-    val animatedBytes by animateFloatAsState(
-        targetValue = targetBytes,
-        animationSpec = tween(durationMillis = 1000, easing = FastOutSlowInEasing)
-    )
-
     Card(
         modifier = modifier,
         shape = MaterialTheme.shapes.medium,
@@ -44,7 +31,7 @@ fun SyncedVolumeCard(
             )
             
             Text(
-                text = formatBytesKmp(animatedBytes.toLong()),
+                text = formatBytesKmp(totalLocalBytes),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )

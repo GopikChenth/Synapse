@@ -100,6 +100,7 @@ fun DesktopApp(
     apiClient: SynapseApiClient = koinInject(),
     deviceViewModel: DeviceViewModel = koinViewModel()
 ) {
+    com.arcadelabs.synapse.features.settings.ui.WindowsNetworkSettings(firstLaunch = true)
     // ── Explicit Modal State Machine (Elevates UX, DX, AX) ──────────────────
     var modalState by remember { mutableStateOf<AppModalState>(AppModalState.None) }
 

@@ -264,6 +264,10 @@ jobs:
           java-version: '17'
           cache: 'gradle'
 
+      - name: Test Windows network setup without changing firewall rules
+        shell: powershell
+        run: ./app/shared/src/jvmTest/powershell/network-setup.test.ps1
+
       - name: Build Windows Installers
         run: .\gradlew.bat :app:desktopApp:packageDistributionForCurrentOS --no-daemon
 
@@ -276,6 +280,8 @@ jobs:
           
           if ($exeFile) { Copy-Item $exeFile.FullName "Synapse-Setup-$ver.exe" }
           if ($msiFile) { Copy-Item $msiFile.FullName "Synapse-Setup-$ver.msi" }
+          ./scripts/Install-Synapse.ps1 -Msi $msiFile.FullName -AllowLocalNetworkAccess -WhatIf
+          Compress-Archive -Path scripts/Install-Synapse.ps1,app/shared/src/jvmMain/resources/synapse-network.ps1 -DestinationPath "Synapse-Setup-Tools-$ver.zip"
 
       - name: Upload Windows Artifacts
         uses: actions/upload-artifact@v4
@@ -284,9 +290,12 @@ jobs:
           path: |
             Synapse-Setup-${{ needs.version-env.outputs.version }}.exe
             Synapse-Setup-${{ needs.version-env.outputs.version }}.msi
+            Synapse-Setup-Tools-${{ needs.version-env.outputs.version }}.zip
 
   build-android:
-    name: Build Android Release APK
+    name: Test apps and sign Android when configured
+    outputs:
+      apk: ${{ steps.signing.outputs.apk }}
     needs: [version-env, build-engine-android]
     runs-on: ubuntu-latest
 
@@ -301,13 +310,22 @@ jobs:
           path: app/androidApp/src/main/jniLibs
 
       - name: Require release signing credentials
+        id: signing
         env:
+          VERSION: ${{ needs.version-env.outputs.version }}
           SYNAPSE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           SYNAPSE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           SYNAPSE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
+          # Only a release candidate with no signing setup can omit the APK.
+          # Partial credentials and stable releases always fail closed.
+          if [[ "$VERSION" =~ -rc\.[0-9]+$ && -z "$ANDROID_KEYSTORE_BASE64$SYNAPSE_KEYSTORE_PASSWORD$SYNAPSE_KEY_ALIAS$SYNAPSE_KEY_PASSWORD" ]]; then
+            echo "::notice::Desktop candidate only. Android signing is not configured."
+            exit 0
+          fi
+          echo "apk=Synapse-$VERSION.apk" >> "$GITHUB_OUTPUT"
           : "${ANDROID_KEYSTORE_BASE64:?Missing release keystore}"
           : "${SYNAPSE_KEYSTORE_PASSWORD:?Missing keystore password}"
           : "${SYNAPSE_KEY_ALIAS:?Missing key alias}"
@@ -329,14 +347,19 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
+      - name: Test applications and run Android release lint
+        run: ./gradlew :core:jvmTest :app:shared:jvmTest :app:desktopApp:test :server:test :app:webApp:build :app:androidApp:lintRelease --no-daemon --no-configuration-cache
+
       - name: Build Android Release APK
+        if: steps.signing.outputs.apk != ''
         env:
           SYNAPSE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           SYNAPSE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           SYNAPSE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: ./gradlew :core:jvmTest :app:shared:jvmTest :app:desktopApp:test :server:test :app:webApp:build :app:androidApp:lintRelease :app:androidApp:assembleRelease --no-daemon --no-configuration-cache
+        run: ./gradlew :app:androidApp:assembleRelease --no-daemon --no-configuration-cache
 
       - name: Verify signing certificate and packaged engine hashes
+        if: steps.signing.outputs.apk != ''
         env:
           SYNAPSE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           SYNAPSE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -358,9 +381,11 @@ jobs:
           done
 
       - name: Prepare APK Artifact
+        if: steps.signing.outputs.apk != ''
         run: cp app/androidApp/build/outputs/apk/release/androidApp-release.apk Synapse-${{ needs.version-env.outputs.version }}.apk
 
       - name: Upload Android Artifact
+        if: steps.signing.outputs.apk != ''
         uses: actions/upload-artifact@v4
         with:
           name: android-apk
@@ -404,6 +429,7 @@ jobs:
           sha256sum synapse-core-linux-x86_64 synapse-core-windows-x64.exe > synapse-core-SHA256SUMS.txt
 
       - name: Download Android Artifact
+        if: needs.build-android.outputs.apk != ''
         uses: actions/download-artifact@v4
         with:
           name: android-apk
@@ -412,13 +438,25 @@ jobs:
         id: release_body
         env:
           CUSTOM_NOTES: ${{ inputs.custom_notes }}
+          APK: ${{ needs.build-android.outputs.apk }}
         run: |
           VER="${{ needs.version-env.outputs.version }}"
           
+          if [[ -n "$APK" ]]; then
+            ANDROID_NOTE="* **Android** — Download $APK and open it on your phone."
+          else
+            ANDROID_NOTE="* **Desktop only** — This candidate does not include an Android APK."
+          fi
           cat << EOF > release_body.md
           ## Synapse ${VER} 🎉
 
           ${CUSTOM_NOTES}
+
+          ### Changes in this candidate
+          * Review deletions and writes together, expand the affected files and confirm once per folder.
+          * Synaptic Core verifies outdated prompts against file history and preserves distinct versions for review.
+          * The dashboard reuses recent totals and shows a compact Quarantine badge on Windows.
+          * Windows users can opt into local network setup from Settings or the MSI installation helper.
 
           Synapse is an open-source, continuous peer-to-peer file synchronization app built with Kotlin Multiplatform and powered by the Synapse Core engine.
 
@@ -426,11 +464,6 @@ jobs:
           * Full system tray support (runs quietly in background)
           * Windows dark mode title bar integration
           * Custom installer (\`.exe\` / \`.msi\`) with auto-start configuration
-
-          ### 📱 Android
-          * Native mobile interface with smooth folder & device management
-          * Built-in QR scanner for quick device pairing
-          * Custom dynamic splash screen matching your selected app theme
 
           ### 🐧 Linux (Arch Linux, CachyOS, Ubuntu, Fedora)
           * **CachyOS (x86-64 Microarchitecture Optimized):** \`synapse-cachyos-*.pkg.tar.zst\` with hardware AVX2/AVX512 vectorization
@@ -454,7 +487,7 @@ jobs:
           * **Arch Linux:** Download \`synapse-*.pkg.tar.zst\` and install via \`sudo pacman -U synapse-*.pkg.tar.zst\`.
           * **Universal Linux/Desktop:** Download \`Synapse-Desktop-${VER}.jar\` and run \`java -jar Synapse-Desktop-${VER}.jar\`.
           * **Windows:** Download \`Synapse-Setup-${VER}.exe\` and run the installer.
-          * **Android:** Download \`Synapse-${VER}.apk\` and open it on your phone to install.
+          $ANDROID_NOTE
 
           ---
           *License: GNU General Public License v3.0 (GPL-3.0)*
@@ -472,7 +505,8 @@ jobs:
             *.pkg.tar.zst
             Synapse-Setup-${{ needs.version-env.outputs.version }}.exe
             Synapse-Setup-${{ needs.version-env.outputs.version }}.msi
-            Synapse-${{ needs.version-env.outputs.version }}.apk
+            Synapse-Setup-Tools-${{ needs.version-env.outputs.version }}.zip
+            ${{ needs.build-android.outputs.apk }}
             synapse-core-linux-x86_64
             synapse-core-windows-x64.exe
             synapse-core-SHA256SUMS.txt

@@ -1,8 +1,5 @@
 package com.arcadelabs.synapse.features.dashboard.ui
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,23 +18,6 @@ fun DeviceSummaryCard(
     onNavigateToDevices: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var targetDevices by remember { mutableStateOf(0f) }
-    var targetOnline by remember { mutableStateOf(0f) }
-    
-    LaunchedEffect(devicesCount, onlineCount) {
-        targetDevices = devicesCount.toFloat()
-        targetOnline = onlineCount.toFloat()
-    }
-    
-    val animatedDevices by animateFloatAsState(
-        targetValue = targetDevices,
-        animationSpec = tween(durationMillis = 1000, easing = FastOutSlowInEasing)
-    )
-    val animatedOnline by animateFloatAsState(
-        targetValue = targetOnline,
-        animationSpec = tween(durationMillis = 1000, easing = FastOutSlowInEasing)
-    )
-
     Card(
         modifier = modifier.clickable { onNavigateToDevices() },
         shape = MaterialTheme.shapes.medium,
@@ -67,13 +47,13 @@ fun DeviceSummaryCard(
             }
             
             Text(
-                text = "${animatedDevices.toInt()}",
+                text = "${devicesCount}",
                 style = MaterialTheme.typography.headlineLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
             
             Text(
-                text = "${animatedOnline.toInt()} Online",
+                text = "${onlineCount} Online",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

@@ -124,6 +124,9 @@ private fun SettingsContent(
         // Each setting is shown only where it actually takes effect: engine settings need the
         // legacy engine (Synapse Core has no API for them), start-on-boot needs platform support.
         val legacy = state.isLegacyEngine
+        if (!legacy) {
+            com.arcadelabs.synapse.getPlatform().PairingRelaySettings()
+        }
         if (legacy || supportsStartOnBoot) {
             SettingsSectionHeader("General")
             SettingsGroup {

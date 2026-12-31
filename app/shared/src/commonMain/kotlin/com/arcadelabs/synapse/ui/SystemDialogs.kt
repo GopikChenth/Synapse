@@ -42,7 +42,7 @@ fun PairingRequestSentDialog(onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         icon = { Icon(SynapseIcons.Devices, contentDescription = null) },
         title = { Text("Waiting for pairing") },
-        text = { Text("Keep Synapse open on both devices on the same local network. If no request appears, scan the other device’s QR code or enter its pairing address in Addresses.") },
+        text = { Text("Your engine queued the invitation. Keep both apps open and check Settings on the other device within 3 minutes.\n\nNo request? Scan the other device’s QR code on the same Wi-Fi. On Windows, check Settings → Local network access. If direct pairing is blocked, configure the same trusted pairing relay on both devices.") },
         confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } }
     )
 }

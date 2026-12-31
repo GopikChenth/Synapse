@@ -1,8 +1,5 @@
 package com.arcadelabs.synapse.features.dashboard.ui
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,16 +16,6 @@ fun SyncConflictsCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null
 ) {
-    var targetConflicts by remember { mutableStateOf(0f) }
-    LaunchedEffect(conflictCount) {
-        targetConflicts = conflictCount.toFloat()
-    }
-    
-    val animatedConflicts by animateFloatAsState(
-        targetValue = targetConflicts,
-        animationSpec = tween(durationMillis = 1000, easing = FastOutSlowInEasing)
-    )
-
     Card(
         modifier = if (onClick != null) modifier.clickable { onClick() } else modifier,
         shape = MaterialTheme.shapes.medium,
@@ -47,7 +34,7 @@ fun SyncConflictsCard(
             )
             
             Text(
-                text = if (conflictCount > 0) "${animatedConflicts.toInt()} issues" else "No issues",
+                text = if (conflictCount > 0) "${conflictCount} issues" else "No issues",
                 style = MaterialTheme.typography.titleMedium,
                 color = if (conflictCount > 0) MaterialTheme.colorScheme.error else com.arcadelabs.synapse.core.designsystem.SynapseStatusColors.Connected
             )

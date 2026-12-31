@@ -1,8 +1,5 @@
 package com.arcadelabs.synapse.features.dashboard.ui
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,23 +19,6 @@ fun FolderSummaryCard(
     onNavigateToFolders: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var targetFolders by remember { mutableStateOf(0f) }
-    var targetPaused by remember { mutableStateOf(0f) }
-    
-    LaunchedEffect(foldersCount, pausedCount) {
-        targetFolders = foldersCount.toFloat()
-        targetPaused = pausedCount.toFloat()
-    }
-    
-    val animatedFolders by animateFloatAsState(
-        targetValue = targetFolders,
-        animationSpec = tween(durationMillis = 1000, easing = FastOutSlowInEasing)
-    )
-    val animatedPaused by animateFloatAsState(
-        targetValue = targetPaused,
-        animationSpec = tween(durationMillis = 1000, easing = FastOutSlowInEasing)
-    )
-
     Card(
         modifier = modifier.clickable { onNavigateToFolders() },
         shape = MaterialTheme.shapes.medium,
@@ -68,13 +48,13 @@ fun FolderSummaryCard(
             }
             
             Text(
-                text = "${animatedFolders.toInt()}",
+                text = "${foldersCount}",
                 style = MaterialTheme.typography.headlineLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
             
             Text(
-                text = if (pausedCount > 0) "${animatedPaused.toInt()} Paused" else "Active",
+                text = if (pausedCount > 0) "${pausedCount} Paused" else "Active",
                 style = MaterialTheme.typography.bodySmall,
                 color = if (pausedCount > 0) MaterialTheme.colorScheme.secondary else com.arcadelabs.synapse.core.designsystem.SynapseStatusColors.Connected
             )

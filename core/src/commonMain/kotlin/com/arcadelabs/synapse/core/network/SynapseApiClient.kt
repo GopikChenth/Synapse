@@ -214,6 +214,10 @@ interface SynapseApiClient {
      */
     suspend fun getDeletionRecoveries(): List<CoreDeletionRecovery> = emptyList()
     suspend fun undoDeletion(id: String): Unit = error("Deletion recovery is unavailable")
+    suspend fun conflictPolicies(): Map<String, String> = emptyMap()
+    suspend fun setConflictPolicy(folderId: String, policy: String): Unit = error("Update Synaptic Core to set folder defaults.")
+    suspend fun resolveFolderConflicts(folderId: String, ids: List<String>, action: CoreResolveAction, deletionGroup: Boolean = false): Int =
+        error("Update Synaptic Core to apply a folder action.")
     suspend fun getConflicts(): List<CoreQuarantineConflict>
 
     /**
@@ -753,6 +757,40 @@ internal class SynapseApiClientImpl(
 
     override suspend fun getDeletionRecoveries(): List<CoreDeletionRecovery> = coreClient.getDeletionRecoveries()
     override suspend fun undoDeletion(id: String) = coreClient.undoDeletion(id)
+
+    override suspend fun conflictPolicies(): Map<String, String> {
+        val key = getOrResolveApiKey()
+        val response = client.get("$baseUrl/api/v1/conflict-policies") { authHeaders(key) }
+        if (response.status == HttpStatusCode.NotFound) return emptyMap()
+        if (!response.status.isSuccess()) throw SynapseApiException("Could not read folder defaults.")
+        return response.body()
+    }
+
+    override suspend fun setConflictPolicy(folderId: String, policy: String) {
+        val key = getOrResolveApiKey()
+        val response = client.post("$baseUrl/api/v1/conflict-policies") {
+            authHeaders(key)
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject { put("folder_id", folderId); put("policy", policy) })
+        }
+        if (!response.status.isSuccess()) throw SynapseApiException("Could not save the folder default.")
+    }
+
+    override suspend fun resolveFolderConflicts(folderId: String, ids: List<String>, action: CoreResolveAction, deletionGroup: Boolean): Int {
+        val key = getOrResolveApiKey()
+        val response = client.post("$baseUrl/api/v1/resolve-folder-conflicts") {
+            authHeaders(key)
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject {
+                put("folder_id", folderId)
+                put("conflict_ids", JsonArray(ids.map(::JsonPrimitive)))
+                put("deletion_group", deletionGroup)
+                put("action", action.name)
+            })
+        }
+        if (!response.status.isSuccess()) throw SynapseApiException("Could not apply this folder action.")
+        return response.bodyAsText().trim().toInt()
+    }
 
     override suspend fun getConflicts(): List<CoreQuarantineConflict> = coreClient.getConflicts()
 

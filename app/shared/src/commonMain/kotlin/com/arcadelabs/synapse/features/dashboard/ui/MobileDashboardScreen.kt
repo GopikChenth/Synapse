@@ -21,13 +21,6 @@ import com.arcadelabs.synapse.features.devices.ui.DeviceViewModel
 import com.arcadelabs.synapse.features.folders.ui.FolderViewModel
 import com.arcadelabs.synapse.features.status.ui.StatusViewModel
 import org.koin.compose.viewmodel.koinViewModel
-import org.koin.compose.koinInject
-import com.arcadelabs.synapse.core.network.SynapseApiClient
-import com.arcadelabs.synapse.core.domain.models.FolderDbStatus
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 
 @Composable
 fun MobileDashboardScreen(
@@ -42,17 +35,21 @@ fun MobileDashboardScreen(
     onOpenQuarantineClick: () -> Unit = {},
     folderViewModel: FolderViewModel = koinViewModel(),
     deviceViewModel: DeviceViewModel = koinViewModel(),
-    statusViewModel: StatusViewModel = koinViewModel(),
-    apiClient: SynapseApiClient = koinInject()
+    statusViewModel: StatusViewModel = koinViewModel()
 ) {
     val folders by folderViewModel.foldersState.collectAsState()
     val devices by deviceViewModel.devices.collectAsState()
     val statusState by statusViewModel.statusState.collectAsState()
     
-    var totalLocalBytes by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0L) }
-    var syncActivityCount by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
-    var syncConflictsCount by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0L) }
-    
+    val folderIds = remember(folders) { folders.map { it.id }.sorted() }
+    val totals by statusViewModel.dashboard.totals.collectAsState()
+    LaunchedEffect(active, statusState.isRunning, statusState.myId, folderIds) {
+        if (active && statusState.isRunning) {
+            statusViewModel.dashboard.observe(statusState.myId, folderIds, includeActivity = true)
+        }
+    }
+    val syncConflictsCount = (statusState.snapshot?.pendingConflicts ?: 0).toLong()
+
     val clipboardManager = LocalClipboardManager.current
     var showCopyFeedback by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -62,49 +59,6 @@ fun MobileDashboardScreen(
         if (showCopyFeedback) {
             snackbarHostState.showSnackbar("Device ID copied")
             showCopyFeedback = false
-        }
-    }
-
-    // Folder and device view models already poll. Only fetch dashboard details
-    // for the settled tab, and only restart when the set of folder IDs changes.
-    val folderIds = remember(folders) { folders.map { it.id } }
-    LaunchedEffect(active, statusState.isRunning, folderIds) {
-        if (folderIds.isEmpty()) totalLocalBytes = 0L
-        if (active && statusState.isRunning && folderIds.isNotEmpty()) {
-            while (true) {
-                try {
-                    val dbStatuses: List<FolderDbStatus?> = coroutineScope {
-                        val deferreds = folderIds.map { id ->
-                            async(Dispatchers.Default) {
-                                try { apiClient.dbStatus(id) } catch (_: Exception) { null }
-                            }
-                        }
-                        deferreds.awaitAll()
-                    }
-
-                    var totalBytes = 0L
-
-                    dbStatuses.filterNotNull().forEach { dbStatus ->
-                        totalBytes += dbStatus.localBytes
-                    }
-
-                    totalLocalBytes = totalBytes
-                    // Open conflicts from the engine (the list the Quarantine dialog shows).
-                    // Pull errors are not conflicts, so they no longer feed this counter.
-                    syncConflictsCount = try {
-                        apiClient.getConflicts().count { !it.isTerminal }.toLong()
-                    } catch (_: Exception) { syncConflictsCount }
-
-                    try {
-                        val events = apiClient.getEvents(since = 0, limit = 100)
-                        syncActivityCount = events.count { it.type == "ItemFinished" }
-                    } catch (_: Exception) {}
-
-                } catch (_: Exception) {}
-
-                // Poll every 5 seconds
-                kotlinx.coroutines.delay(5000)
-            }
         }
     }
 
@@ -156,7 +110,7 @@ fun MobileDashboardScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 SyncedVolumeCard(
-                    totalLocalBytes = totalLocalBytes,
+                    totalLocalBytes = totals.bytes,
                     modifier = Modifier.fillMaxWidth()
                 )
                 
@@ -165,7 +119,7 @@ fun MobileDashboardScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     SyncActivityCard(
-                        syncActivityCount = syncActivityCount,
+                        syncActivityCount = totals.activity,
                         modifier = Modifier.weight(1f)
                     )
                     

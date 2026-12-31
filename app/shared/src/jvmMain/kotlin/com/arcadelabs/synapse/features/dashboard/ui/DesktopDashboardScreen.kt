@@ -4,9 +4,6 @@ import com.arcadelabs.synapse.core.domain.models.formatDeviceId
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.*
-import kotlin.math.PI
-import kotlin.math.sin
-import kotlin.math.cos
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -19,7 +16,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.text.font.FontFamily
@@ -36,11 +32,8 @@ import com.arcadelabs.synapse.features.status.ui.StatusViewModel
 import com.arcadelabs.synapse.core.domain.models.PendingDevice
 import com.arcadelabs.synapse.core.domain.models.FolderDbStatus
 import com.arcadelabs.synapse.core.domain.models.toItemFinishedData
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import org.koin.compose.viewmodel.koinViewModel
 import com.arcadelabs.synapse.core.domain.models.normalizeDeviceId
 import java.awt.Toolkit
@@ -64,6 +57,14 @@ fun DesktopDashboardScreen(
     val folders by folderViewModel.foldersState.collectAsState()
     val devices by deviceViewModel.devices.collectAsState()
     val statusState by statusViewModel.statusState.collectAsState()
+
+    val folderIds = remember(folders) { folders.map { it.id }.sorted() }
+    val totals by statusViewModel.dashboard.totals.collectAsState()
+    LaunchedEffect(statusState.isRunning, statusState.myId, folderIds) {
+        if (statusState.isRunning) {
+            statusViewModel.dashboard.observe(statusState.myId, folderIds, includeActivity = false)
+        }
+    }
 
     // Expanded Tile States
     var expandedFolderId by remember { mutableStateOf<String?>(null) }
@@ -147,7 +148,7 @@ fun DesktopDashboardScreen(
                                     copiedIdFeedback = id
                                 } catch (_: Exception) {}
                             },
-                            apiClient = apiClient,
+                            totals = totals,
                             onOpenQuarantineClick = onOpenQuarantineClick
                         )
 
@@ -198,7 +199,7 @@ fun DesktopDashboardScreen(
                                 copiedIdFeedback = id
                             } catch (_: Exception) {}
                         },
-                        apiClient = apiClient,
+                        totals = totals,
                         onOpenQuarantineClick = onOpenQuarantineClick
                     )
 
@@ -249,15 +250,14 @@ fun FoldersCardSection(
                     val status = apiClient.dbStatus(expandedFolderId)
                     folderStatusState = status
                     
-                    val events = apiClient.getEvents(limit = 100)
-                    val lastEvent = events.reversed().firstOrNull { event ->
-                        if (event.type == "ItemFinished" && event.data != null) {
-                            val data = event.toItemFinishedData(json)
-                            data != null && data.folder == expandedFolderId
-                        } else false
+                    val data = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        apiClient.getEvents(limit = 100).asReversed().firstNotNullOfOrNull { event ->
+                            if (event.type == "ItemFinished" && event.data != null)
+                                event.toItemFinishedData(json)?.takeIf { it.folder == expandedFolderId }
+                            else null
+                        }
                     }
-                    if (lastEvent != null) {
-                        val data = lastEvent.toItemFinishedData(json)!!
+                    if (data != null) {
                         val actionLabel = when (data.action) {
                             "update" -> "Updated"
                             "delete" -> "Deleted"
@@ -532,38 +532,12 @@ fun DonutChart(
     color: Color,
     modifier: Modifier = Modifier
 ) {
-    var targetValue by remember { mutableStateOf(0f) }
-    LaunchedEffect(value) {
-        targetValue = value.toFloat()
-    }
-    
-    val animatedValue by animateFloatAsState(
-        targetValue = targetValue,
-        animationSpec = tween(durationMillis = 1000, easing = FastOutSlowInEasing)
+    // Read animation state only during drawing. Idle gauges need no frame clock.
+    val progress = animateFloatAsState(
+        targetValue = if (max > 0) (value.toFloat() / max).coerceIn(0f, 1f) else 0f,
+        animationSpec = tween(250)
     )
 
-    val ratio = if (max > 0) animatedValue / max.toFloat() else 0f
-    
-    val infiniteTransition = rememberInfiniteTransition()
-    val phase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        )
-    )
-
-    val isAnimating = kotlin.math.abs(animatedValue - targetValue) > 0.01f
-    val targetAmplitudeFactor = if (isAnimating) 1f - ratio.coerceIn(0f, 1f) else 0f
-    
-    val animatedAmplitudeFactor by animateFloatAsState(
-        targetValue = targetAmplitudeFactor,
-        animationSpec = tween(durationMillis = 300, easing = LinearOutSlowInEasing)
-    )
-
-    val isComplete = value >= max
-    
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -577,58 +551,23 @@ fun DonutChart(
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val strokeWidth = 5.dp.toPx()
                 val radius = (size.minDimension - strokeWidth) / 2f
-                val centerX = size.width / 2f
-                val centerY = size.height / 2f
-                
-                // Background circle
-                drawCircle(
-                    color = outlineColor,
-                    radius = radius,
-                    style = Stroke(width = strokeWidth)
-                )
-                
-                // Foreground arc (progress)
-                if (ratio > 0f) {
-                    val startAngle = -90f
-                    val sweepAngle = ratio * 360f
-                    
-                    val startRadians = startAngle * (PI.toFloat() / 180f)
-                    val sweepRadians = sweepAngle * (PI.toFloat() / 180f)
-                    
-                    val path = Path()
-                    val waveFrequency = 8f // 8 waves around the full circle
-                    val waveHeightPx = 3.dp.toPx()
-                    val amplitude = waveHeightPx * animatedAmplitudeFactor
-                    
-                    val startR = (radius + sin((startRadians * waveFrequency + phase).toDouble()) * amplitude).toFloat()
-                    val startX = (centerX + cos(startRadians.toDouble()) * startR).toFloat()
-                    val startY = (centerY + sin(startRadians.toDouble()) * startR).toFloat()
-                    path.moveTo(startX, startY)
-                    
-                    val numPoints = 120
-                    val delta = sweepRadians / numPoints
-                    for (i in 1..numPoints) {
-                        val theta = startRadians + i * delta
-                        val r = (radius + sin((theta * waveFrequency + phase).toDouble()) * amplitude).toFloat()
-                        val x = (centerX + cos(theta.toDouble()) * r).toFloat()
-                        val y = (centerY + sin(theta.toDouble()) * r).toFloat()
-                        path.lineTo(x, y)
-                    }
-                    
-                    drawPath(
-                        path = path,
+                drawCircle(color = outlineColor, radius = radius, style = Stroke(width = strokeWidth))
+                if (progress.value > 0f) {
+                    drawArc(
                         color = color,
-                        style = Stroke(
-                            width = strokeWidth,
-                            cap = androidx.compose.ui.graphics.StrokeCap.Round
-                        )
+                        startAngle = -90f,
+                        sweepAngle = progress.value * 360f,
+                        useCenter = false,
+                        topLeft = androidx.compose.ui.geometry.Offset(strokeWidth / 2, strokeWidth / 2),
+                        size = androidx.compose.ui.geometry.Size(radius * 2, radius * 2),
+                        style = Stroke(width = strokeWidth, cap = androidx.compose.ui.graphics.StrokeCap.Round)
                     )
                 }
             }
-            
+
             // Value text inside donut hole
             Text(
-                text = "${animatedValue.toInt()}/$max",
+                text = "$value/$max",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -646,13 +585,13 @@ fun DonutChart(
 }
 
 @Composable
-fun ThisDeviceSection(
+internal fun ThisDeviceSection(
     statusState: com.arcadelabs.synapse.features.status.ui.StatusUiState,
     folders: List<com.arcadelabs.synapse.core.domain.models.Folder>,
     devices: List<DeviceUiModel>,
     copiedIdFeedback: String?,
     onCopyClick: (String) -> Unit,
-    apiClient: SynapseApiClient,
+    totals: DashboardTotals,
     onOpenQuarantineClick: () -> Unit = {}
 ) {
     // Find local device in devices list to resolve its name
@@ -660,67 +599,7 @@ fun ThisDeviceSection(
     val localDevice = devices.find { it.id.normalizeDeviceId() == myId.normalizeDeviceId() }
     val localDeviceName = localDevice?.name?.ifEmpty { "This Device" } ?: "This Device"
 
-    // Local State (Total) aggregation states
-    var totalLocalFiles by remember { mutableStateOf(0L) }
-    var totalLocalDirs by remember { mutableStateOf(0L) }
-    var totalLocalBytes by remember { mutableStateOf(0L) }
-    var syncConflictsCount by remember { mutableStateOf(0) }
-
-    val animatedLocalFiles by animateFloatAsState(
-        targetValue = totalLocalFiles.toFloat(),
-        animationSpec = tween(durationMillis = 1000, easing = FastOutSlowInEasing)
-    )
-    val animatedLocalDirs by animateFloatAsState(
-        targetValue = totalLocalDirs.toFloat(),
-        animationSpec = tween(durationMillis = 1000, easing = FastOutSlowInEasing)
-    )
-    val animatedLocalBytes by animateFloatAsState(
-        targetValue = totalLocalBytes.toFloat(),
-        animationSpec = tween(durationMillis = 1000, easing = FastOutSlowInEasing)
-    )
-    val animatedConflicts by animateFloatAsState(
-        targetValue = syncConflictsCount.toFloat(),
-        animationSpec = tween(durationMillis = 1000, easing = FastOutSlowInEasing)
-    )
-
-    val animatedUptime by animateFloatAsState(
-        targetValue = statusState.uptime.toFloat(),
-        animationSpec = tween(durationMillis = 1000, easing = FastOutSlowInEasing)
-    )
-
-    LaunchedEffect(folders) {
-        if (folders.isNotEmpty()) {
-            while (isActive) {
-                try {
-                    val statuses = coroutineScope {
-                        folders.map { folder ->
-                            async {
-                                try { apiClient.dbStatus(folder.id) } catch (_: Exception) { null }
-                            }
-                        }.awaitAll()
-                    }
-                    var filesSum = 0L
-                    var dirsSum = 0L
-                    var bytesSum = 0L
-                    statuses.filterNotNull().forEach { status ->
-                        filesSum += status.localFiles
-                        dirsSum += status.localDirectories
-                        bytesSum += status.localBytes
-                    }
-                    totalLocalFiles = filesSum
-                    totalLocalDirs = dirsSum
-                    totalLocalBytes = bytesSum
-
-                    // Show the engine's current number of open conflicts (the same list the
-                    // Quarantine dialog shows), instead of summing file events across polls.
-                    syncConflictsCount = try {
-                        apiClient.getConflicts().count { !it.isTerminal }
-                    } catch (_: Exception) { syncConflictsCount }
-                } catch (_: Exception) {}
-                kotlinx.coroutines.delay(3000)
-            }
-        }
-    }
+    val syncConflictsCount = statusState.snapshot?.pendingConflicts ?: 0
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -730,58 +609,19 @@ fun ThisDeviceSection(
         )
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = "This Device",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = localDeviceName,
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(bottom = 12.dp)
-            )
-
-            if (syncConflictsCount > 0) {
-                Surface(
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    shape = MaterialTheme.shapes.small,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 12.dp)
-                        .clickable { onOpenQuarantineClick() }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = SynapseIcons.Info,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "$syncConflictsCount conflicts in Virtual Quarantine",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                        }
-                        Text(
-                            text = "Review & Resolve →",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.error
-                        )
+            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("This Device", style = MaterialTheme.typography.titleMedium)
+                    if (localDeviceName != "This Device") {
+                        Text(localDeviceName, style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                FilledTonalIconButton(onClick = onOpenQuarantineClick) {
+                    BadgedBox(badge = {
+                        if (syncConflictsCount > 0) Badge { Text(syncConflictsCount.toString()) }
+                    }) {
+                        Icon(SynapseIcons.Warning, contentDescription = "Review Quarantine, $syncConflictsCount files")
                     }
                 }
             }
@@ -799,7 +639,7 @@ fun ThisDeviceSection(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        val localStateText = "${animatedLocalFiles.toLong()}  ${animatedLocalDirs.toLong()}  ~${formatBinaryBytes(animatedLocalBytes.toLong())}"
+                        val localStateText = "${totals.files}  ${totals.directories}  ~${formatBinaryBytes(totals.bytes)}"
 
                         ThisDeviceStatRow("Local State (Total)", localStateText)
                     }
@@ -814,10 +654,10 @@ fun ThisDeviceSection(
                         ) {
                             ThisDeviceStatRow(
                                 "Quarantine",
-                                if (animatedConflicts.toInt() > 0) "${animatedConflicts.toInt()} (Review)" else "Open"
+                                if (syncConflictsCount > 0) "Review" else "Open"
                             )
                         }
-                        ThisDeviceStatRow("Uptime", formatUptime(animatedUptime.toLong()))
+                        ThisDeviceStatRow("Uptime", formatUptime(statusState.uptime))
                         
                         // Identification row with copy
                         Row(

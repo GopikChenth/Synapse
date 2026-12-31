@@ -452,7 +452,8 @@ fun App(
                         val screen = Screen.entries[pageIndex]
                         when (screen) {
                             Screen.DASHBOARD -> MobileDashboardScreen(
-                                active = pagerState.settledPage == Screen.DASHBOARD.ordinal,
+                                active = pagerState.settledPage == Screen.DASHBOARD.ordinal &&
+                                    !isSettingsPageOpen && !isRecentChangesPageOpen && !isQuarantineDialogOpen,
                                 onAddFolderClick = { isCreateFolderDialogOpen = true },
                                 onAddDeviceClick = {
                                     prefilledDeviceId = ""

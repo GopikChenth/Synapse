@@ -54,6 +54,9 @@ kotlin {
     }
     
     sourceSets {
+        // Both targets use the same on-disk Core relay configuration.
+        androidMain.get().kotlin.srcDir("src/localEngine/kotlin")
+        jvmMain.get().kotlin.srcDir("src/localEngine/kotlin")
         androidMain.dependencies {
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.androidx.activity.compose)

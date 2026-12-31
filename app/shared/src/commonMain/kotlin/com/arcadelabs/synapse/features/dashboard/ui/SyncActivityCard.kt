@@ -1,8 +1,5 @@
 package com.arcadelabs.synapse.features.dashboard.ui
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -16,16 +13,6 @@ fun SyncActivityCard(
     syncActivityCount: Int,
     modifier: Modifier = Modifier
 ) {
-    var targetActivity by remember { mutableStateOf(0f) }
-    LaunchedEffect(syncActivityCount) {
-        targetActivity = syncActivityCount.toFloat()
-    }
-    
-    val animatedActivity by animateFloatAsState(
-        targetValue = targetActivity,
-        animationSpec = tween(durationMillis = 1000, easing = FastOutSlowInEasing)
-    )
-
     Card(
         modifier = modifier,
         shape = MaterialTheme.shapes.medium,
@@ -44,7 +31,7 @@ fun SyncActivityCard(
             )
             
             Text(
-                text = "${animatedActivity.toInt()} items",
+                text = "${syncActivityCount} items",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )

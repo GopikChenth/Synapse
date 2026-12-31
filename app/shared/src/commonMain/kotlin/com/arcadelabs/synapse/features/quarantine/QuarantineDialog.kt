@@ -37,6 +37,10 @@ fun QuarantineDialog(
     viewModel: QuarantineViewModel = koinViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val grouped = uiState.index.groups
+    val expanded = remember(uiState.index) { mutableStateMapOf<Pair<String, String>, Boolean>() }
+    val selections = remember(uiState.index) { uiState.index.folders.mapValues { ReviewSelection() } }
+    var showRecovery by remember { mutableStateOf(false) }
     LaunchedEffect(viewModel) { viewModel.loadConflicts() }
 
     Dialog(onDismissRequest = onDismissRequest) {
@@ -65,10 +69,10 @@ fun QuarantineDialog(
                                 text = "Quarantine",
                                 style = MaterialTheme.typography.headlineSmall,
                             )
-                            if (uiState.conflicts.isNotEmpty()) {
+                            if (grouped.isNotEmpty()) {
                                 Spacer(modifier = Modifier.width(8.dp))
                                 com.arcadelabs.synapse.core.designsystem.components.StatusBadge(
-                                    text = "${uiState.conflicts.size} conflicts",
+                                    text = "${grouped.size} files",
                                     containerColor = MaterialTheme.colorScheme.errorContainer,
                                     contentColor = MaterialTheme.colorScheme.onErrorContainer
                                 )
@@ -82,7 +86,7 @@ fun QuarantineDialog(
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        IconButton(onClick = { viewModel.loadConflicts() }) {
+                        IconButton(enabled = !uiState.isLoading, onClick = { viewModel.loadConflicts() }) {
                             Icon(SynapseIcons.Refresh, contentDescription = "Refresh Quarantine")
                         }
                         IconButton(onClick = onDismissRequest) {
@@ -125,11 +129,11 @@ fun QuarantineDialog(
                 }
 
                 // Main Content
-                if (uiState.isLoading && uiState.conflicts.isEmpty() && uiState.recoveries.isEmpty()) {
+                if (uiState.isLoading) {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
                     }
-                } else if (uiState.conflicts.isEmpty() && uiState.recoveries.isEmpty()) {
+                } else if (grouped.isEmpty() && uiState.recoveries.isEmpty() && uiState.policies.isEmpty()) {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -161,9 +165,57 @@ fun QuarantineDialog(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        if (grouped.isEmpty()) {
+                            item { Text("No pending conflicts", style = MaterialTheme.typography.titleMedium) }
+                        }
+                        if (uiState.policies.isEmpty() && grouped.isNotEmpty()) {
+                            item { Text("Folder actions require an updated Synaptic Core. Check the engine and refresh.") }
+                        }
+                        (uiState.index.folders.keys + uiState.policies.keys).forEach { folder ->
+                            val review = uiState.index.folders[folder]
+                            item(key = "policy:$folder") {
+                                FolderConflictOptions(folder, uiState.policies[folder], review,
+                                    selections[folder] ?: remember { ReviewSelection() },
+                                    onDefault = { viewModel.setDefault(folder, it) }) { deletes, writes, save ->
+                                    if (review != null) viewModel.applyReview(folder, review, deletes, writes, save)
+                                }
+                            }
+                            if (review != null) {
+                                for ((label, files) in listOf("Deletions" to review.deletions,
+                                    "Writes" to review.writes, "Individual review" to review.manual)) {
+                                    if (files.isEmpty()) continue
+                                    val key = folder to label
+                                    val open = expanded[key] ?: false
+                                    item(key = "toggle:$label:$folder") {
+                                        FileToggle(label, files.size, open) { expanded[key] = it }
+                                    }
+                                    if (open) items(files, key = { it.first().conflictId }) { versions ->
+                                        var index by remember(versions) { mutableStateOf(0) }
+                                        val conflict = versions[index]
+                                        if (versions.size > 1) {
+                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween) {
+                                                TextButton(enabled = index > 0, onClick = { index-- }) { Text("Previous") }
+                                                Text("Version ${index + 1} of ${versions.size}")
+                                                TextButton(enabled = index < versions.lastIndex, onClick = { index++ }) { Text("Next") }
+                                            }
+                                        }
+                                        ConflictItemCard(
+                                            conflict = conflict,
+                                            isSelected = uiState.selectedConflictId == conflict.conflictId,
+                                            isDiffLoading = uiState.isDiffLoading && uiState.selectedConflictId == conflict.conflictId,
+                                            diffResponse = if (uiState.selectedConflictId == conflict.conflictId) uiState.selectedDiff else null,
+                                            onInspectDiffClick = { viewModel.inspectDiff(conflict.conflictId) },
+                                            onResolve = { action -> viewModel.resolve(conflict.conflictId, action) },
+                                            onIgnore = { viewModel.ignore(conflict.conflictId) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         if (uiState.recoveries.isNotEmpty()) {
-                            item { Text("Recently deleted", style = MaterialTheme.typography.titleMedium) }
-                            items(uiState.recoveries, key = { it.id }) { recovery ->
+                            item { FileToggle("Recently deleted", uiState.recoveries.size, showRecovery) { showRecovery = it } }
+                            if (showRecovery) items(uiState.recoveries, key = { it.id }) { recovery ->
                                 Card(modifier = Modifier.fillMaxWidth()) {
                                     Row(
                                         modifier = Modifier.padding(16.dp),
@@ -180,17 +232,6 @@ fun QuarantineDialog(
                                     }
                                 }
                             }
-                        }
-                        items(uiState.conflicts, key = { it.conflictId }) { conflict ->
-                            ConflictItemCard(
-                                conflict = conflict,
-                                isSelected = uiState.selectedConflictId == conflict.conflictId,
-                                isDiffLoading = uiState.isDiffLoading && uiState.selectedConflictId == conflict.conflictId,
-                                diffResponse = if (uiState.selectedConflictId == conflict.conflictId) uiState.selectedDiff else null,
-                                onInspectDiffClick = { viewModel.inspectDiff(conflict.conflictId) },
-                                onResolve = { action -> viewModel.resolve(conflict.conflictId, action) },
-                                onIgnore = { viewModel.ignore(conflict.conflictId) }
-                            )
                         }
                     }
                 }
@@ -406,6 +447,21 @@ private fun DiffHunkRow(hunk: CoreDiffHunk) {
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                 color = contentColorFor(bg).takeIf { bg != Color.Transparent } ?: MaterialTheme.colorScheme.onSurface
             )
+        }
+    }
+}
+
+
+@Composable
+private fun FileToggle(label: String, count: Int, open: Boolean, change: (Boolean) -> Unit) {
+    Surface(onClick = { change(!open) }, shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("$label · $count", style = MaterialTheme.typography.titleSmall)
+                Text(if (open) "Hide files" else "Show files", style = MaterialTheme.typography.bodySmall)
+            }
+            Switch(checked = open, onCheckedChange = change)
         }
     }
 }

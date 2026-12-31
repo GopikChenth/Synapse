@@ -28,6 +28,8 @@ class StatusViewModel(
     private val apiClient: SynapseApiClient
 ) : ViewModel() {
 
+    internal val dashboard = com.arcadelabs.synapse.features.dashboard.ui.DashboardMetrics(apiClient)
+
     private val _statusState = MutableStateFlow(StatusUiState())
     val statusState: StateFlow<StatusUiState> = _statusState
 

@@ -217,6 +217,10 @@ fun DesktopSettingsScreen(
                 }
             }
 
+            if (!state.isLegacyEngine) {
+                WindowsNetworkSettings()
+                com.arcadelabs.synapse.getPlatform().PairingRelaySettings()
+            }
             SettingsGroup(title = "Received pairing requests") {
                 if (pendingDevices.isEmpty()) {
                     Text(

@@ -24,6 +24,38 @@ import org.jetbrains.compose.resources.painterResource
 import synapse.app.shared.generated.resources.Res
 import synapse.app.shared.generated.resources.logo
 import com.arcadelabs.synapse.cli.LinuxHyprlandCli
+import com.sun.jna.platform.win32.Kernel32
+import com.sun.jna.platform.win32.WinError
+import com.sun.jna.platform.win32.WinBase
+import java.awt.Frame
+import kotlinx.coroutines.channels.Channel
+
+// An auto-reset event keeps a launch request pending even during startup.
+// Windows releases the session-local name when the last process exits.
+private fun registerWindowActivation(requests: Channel<Unit>): Boolean {
+    if (!System.getProperty("os.name").startsWith("Windows")) return true
+    val kernel = Kernel32.INSTANCE
+    val event = kernel.CreateEvent(null, false, false, "Local\\ArcadeLabs.Synapse.ShowWindow")
+        ?: error("Cannot register Synapse window activation: ${kernel.GetLastError()}")
+    if (kernel.GetLastError() == WinError.ERROR_ALREADY_EXISTS) {
+        try {
+            check(kernel.SetEvent(event)) { "Cannot activate the existing Synapse window" }
+        } finally {
+            kernel.CloseHandle(event)
+        }
+        return false
+    }
+    kotlin.concurrent.thread(isDaemon = true, name = "Synapse window activation") {
+        try {
+            while (kernel.WaitForSingleObject(event, WinBase.INFINITE) == WinBase.WAIT_OBJECT_0) {
+                requests.trySend(Unit)
+            }
+        } finally {
+            kernel.CloseHandle(event)
+        }
+    }
+    return true
+}
 
 fun main(args: Array<String>) {
     if (args.isNotEmpty()) {
@@ -32,6 +64,9 @@ fun main(args: Array<String>) {
             kotlin.system.exitProcess(0)
         }
     }
+
+    val activationRequests = Channel<Unit>(Channel.CONFLATED)
+    if (!registerWindowActivation(activationRequests)) return
 
     startKoin {
         allowOverride(true)
@@ -112,6 +147,13 @@ fun main(args: Array<String>) {
 
         // Track window visibility
         var isWindowVisible by remember { mutableStateOf(true) }
+        var activationCount by remember { mutableStateOf(0) }
+        LaunchedEffect(Unit) {
+            for (request in activationRequests) {
+                isWindowVisible = true
+                activationCount++
+            }
+        }
         var hasShownBackgroundNotification by remember { mutableStateOf(false) }
         val apiClient: SynapseApiClient = org.koin.compose.koinInject()
 
@@ -146,13 +188,13 @@ fun main(args: Array<String>) {
             icon = appIconPainter,
             tooltip = "Synapse",
             onAction = {
-                isWindowVisible = true
+                activationRequests.trySend(Unit)
             },
             menu = {
                 Item(
                     text = "Open Synapse",
                     onClick = {
-                        isWindowVisible = true
+                        activationRequests.trySend(Unit)
                     }
                 )
                 Item(
@@ -184,6 +226,13 @@ fun main(args: Array<String>) {
                 icon = appIconPainter
             ) {
                 val composeWindow = this.window
+                LaunchedEffect(activationCount) {
+                    if (activationCount > 0) {
+                        composeWindow.extendedState = composeWindow.extendedState and Frame.ICONIFIED.inv()
+                        composeWindow.toFront()
+                        composeWindow.requestFocus()
+                    }
+                }
                 
                 // Track current theme and theme mode configurations
                 val selectedTheme by preferencesHelper.themeFlow.collectAsState()
